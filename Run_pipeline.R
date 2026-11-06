@@ -1,37 +1,21 @@
 # ==============================================================================
-# MASTER RUN SCRIPT (State-Aware Version)
-# ==============================================================================
-# Author: Bioinformatics Analyst
-# Description: Orchestrates the Varietal Identification Pipeline with Smart
-#              Caching and Modular Execution Modes ("curation_only",
-#              "assignment_only", "full").
+# Title:       Run pipeline
+# Author:      Davis Gimode
+# Description: This script runs the variety identification pipeline from
+#              config.yml, skipping steps whose outputs already exist.
 #
-# WHAT CHANGED IN THIS ITERATION
-# ------------------------------
-# - Sources R/00_distance_functions.R. The source glob was "^0[1-4]", which
-#   would have silently skipped a 00_ file.
-# - Cache invalidation now also considers PIPELINE_VERSION. Without this, the
-#   first run after a change to the distance formulae would happily reuse stale
-#   Phase-1 outputs and produce a mixture of old and new scales.
-# - The threshold gate requires EVERY active pipeline to have a threshold, not
-#   just one of them. Previously filling in only Nei satisfied the check, the
-#   pipeline proceeded, and the remaining pipelines silently defaulted to 0.05
-#   with a warning that is easy to miss in a long log - which for Allele
-#   Fraction meant failing essentially every sample.
-# - Step 3.5 now also builds R/05_Threshold_Decision_Support.R's empirical-null
-#   decision table and plot, but ONLY when the run is about to pause. Steps 1-2
-#   derive candidates from the reference panel, which is cleaner than any farmer
-#   sample; the null instead asks how small a distance has to be before it stops
-#   looking like an unrelated pair, which is the question the field data can
-#   answer. It is advisory: nothing writes to config.yml, so the value Step 4
-#   uses is always one a human typed.
-# - The two-pass manual review pause is UNCHANGED in shape: compute distances,
-#   plot distributions, halt, inspect, enter a value, re-source to continue.
-#   It now also points at a decision sheet carrying the error rate each
-#   candidate threshold implies.
+# Workflow:
+#   1. Setup
+#   2. Run settings and cache checks
+#   3. Reference curation (steps 1-2)
+#   4. Assignment and synthesis (steps 3-4), with a pause for thresholds
+#
+# Usage, from the project root: source("Run_pipeline.R")
 # ==============================================================================
 
-# --- Helper: Quiet Stop ---
+# 1. Setup ---------------------------------------------------------------------
+
+# Stop without printing an error trace
 stop_quietly <- function(msg = NULL) {
   if (!is.null(msg)) message(paste("\n->", msg, "\n"))
   opt <- options(show.error.messages = FALSE)
@@ -39,31 +23,28 @@ stop_quietly <- function(msg = NULL) {
   stop()
 }
 
-# --- 1. Environment Setup ---
 if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
 config <- yaml::read_yaml("config.yml")
 
-# Dynamically source the pipeline scripts from the 'R' subfolder.
-# The pattern deliberately covers 00-99 so shared helper files are included.
+# Load every R/NN_*.R script, in order
 script_files <- list.files(path = "R", pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)
 if (length(script_files) == 0) stop("Pipeline scripts not found in the 'R' folder.")
-script_files <- sort(script_files)          # 00 must load before 01-04
+script_files <- sort(script_files)          # 00 must load before 01-05
 invisible(sapply(script_files, source))
 
-# --- 2. Parse Execution Controls ---
+# 2. Run settings and cache checks ---------------------------------------------
 run_mode  <- if (!is.null(config$run_mode)) config$run_mode else "full"
 force_run <- if (!is.null(config$force_recalculate)) config$force_recalculate else FALSE
 
 active_pipelines <- if (!is.null(config$pipelines)) config$pipelines else c("IBS", "Nei")
 
-# Define expected cache targets
+# Outputs used to tell whether each step has already run
 out_1 <- file.path(config$output_dir, "01_Reference_Characterization_Output", "Reference_Signatures.csv")
 out_2 <- file.path(config$output_dir, "02_Threshold_Validation_Output", "Threshold_Suggestions.csv")
 out_3 <- file.path(config$output_dir, "03_Score_Calculation_Output", "Farmer_vs_Reference_Distributions.pdf")
 
-# --- 2b. Version-aware cache invalidation ---
-# A cached output produced by an older version of the metrics is worse than no
-# cache at all, because the mixture of scales is invisible in the results.
+# Recompute from step 1 if the outputs came from a different pipeline version,
+# to prevent mixing old and new scales
 stamp_path <- file.path(config$output_dir, "01_Reference_Characterization_Output", "pipeline_config.rds")
 
 if (!force_run && file.exists(stamp_path)) {
@@ -79,8 +60,7 @@ if (!force_run && file.exists(stamp_path)) {
   }
 }
 
-# --- 2c. Threshold gate ---
-# Evaluated after Step 3, once we know which pipelines actually produced scores.
+# Thresholds are needed for every pipeline that produced scores in step 3
 check_threshold_gate <- function(config, active_pipelines, scores_dir) {
 
   score_files <- Sys.glob(file.path(scores_dir, "Raw_Scores_*.csv"))
@@ -88,8 +68,7 @@ check_threshold_gate <- function(config, active_pipelines, scores_dir) {
 
   needed <- intersect(active_pipelines, detected)
 
-  # Before Step 3 has run there is nothing to check against; fall back to the
-  # historical "any threshold set" behaviour.
+  # Before step 3 has run, any threshold counts
   if (length(needed) == 0) {
     any_set <- FALSE
     if (!is.null(config$thresholds)) {
@@ -107,19 +86,17 @@ message("\n========================================================")
 message(paste("PIPELINE INITIALIZED | Mode:", toupper(run_mode), "| Version:", PIPELINE_VERSION))
 message("========================================================")
 
-# ==============================================================================
-# PHASE A: REFERENCE CURATION (Steps 1 & 2)
-# ==============================================================================
+# 3. Reference curation (steps 1-2) --------------------------------------------
 if (run_mode %in% c("full", "curation_only")) {
 
-  # Checkpoint Step 1
+  # Step 1
   if (file.exists(out_1) && !force_run) {
     message(">>> [CACHED] Step 1: Reference Characterization complete. Skipping...")
   } else {
     run_reference_characterization(config)
   }
 
-  # Checkpoint Step 2
+  # Step 2
   if (file.exists(out_2) && !force_run) {
     message(">>> [CACHED] Step 2: Threshold Validation complete. Skipping...")
   } else {
@@ -131,32 +108,23 @@ if (run_mode %in% c("full", "curation_only")) {
   }
 }
 
-# ==============================================================================
-# PHASE B: ASSIGNMENT & SYNTHESIS (Steps 3 & 4)
-# ==============================================================================
+# 4. Assignment and synthesis (steps 3-4) --------------------------------------
 if (run_mode %in% c("full", "assignment_only")) {
 
   scores_dir <- file.path(config$output_dir, "03_Score_Calculation_Output")
 
-  # Checkpoint Step 3
+  # Step 3
   if (file.exists(out_3) && !force_run) {
     message(">>> [CACHED] Step 3: Score Calculation complete. Skipping...")
   } else {
     run_score_calculation(config)
   }
 
-  # --- Step 3.5: Pause for Manual Threshold Review ---
+  # Step 3.5: threshold check
   gate <- check_threshold_gate(config, active_pipelines, scores_dir)
 
-  # --- Step 3.5a: Threshold decision support (empirical null) ---
-  # Built only when it is about to be needed, i.e. when the run is about to
-  # pause. Once the thresholds are in config.yml this is skipped and the second
-  # pass goes straight to Step 4, so re-sourcing costs nothing.
-  # Set 'threshold_support: always: true' in config.yml to build it every time.
-  #
-  # It is deliberately advisory: it writes a table and a plot and prints a
-  # paste-ready block. It never edits config.yml, so the threshold that Step 4
-  # reads is always the one a human typed.
+  # Decision support runs only when the pipeline is about to pause (or when
+  # threshold_support: always is true)
   build_support <- (!gate$ok || isTRUE(config$threshold_support$always)) &&
                    exists("run_threshold_decision_support")
 
@@ -218,7 +186,7 @@ if (run_mode %in% c("full", "assignment_only")) {
     stop_quietly("Waiting for user threshold inputs in config.yml. Script halted gracefully.")
   }
 
-  # Checkpoint Step 4 (Only executes if thresholds are set!)
+  # Step 4
   message("\n>>> THRESHOLDS DETECTED: Executing Final Classification <<<\n")
   run_classification(config)
 }

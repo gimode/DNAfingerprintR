@@ -1,136 +1,96 @@
 # ==============================================================================
-# STEP 3.5 (SUPPORT): THRESHOLD DECISION SUPPORT
-# ==============================================================================
-# Author: Bioinformatics Analyst
+# Title:       Threshold decision support (step 3.5)
+# Author:      Davis Gimode
+# Description: This script suggests a distance threshold for each pipeline
+#              from the farmer data, at a false-positive rate you choose.
 #
-# WHAT THIS IS FOR
-# ----------------
-# Steps 1-2 derive candidate thresholds from the REFERENCE panel: how tight
-# replicates of the same variety sit, and how far apart the bins are. Those
-# candidates are honest but they answer a reference-panel question, and the
-# panel is clean in a way farmer samples are not.
+# Workflow:
+#   1. Defaults
+#   2. Small helpers
+#   3. Empirical null
+#   4. Run decision support
 #
-# This module answers the field question instead, using only outputs that
-# already exist when the pipeline pauses after Step 3:
+# Step 3 measures every farmer sample against every reference bin. Only one bin
+# can be a sample's variety, so the distances to all the other bins show what
+# an unrelated pair looks like. A threshold set at the 2nd percentile of those
+# distances accepts 2% of unrelated pairs.
 #
-#   "How small does a distance have to be before it stops being the kind of
-#    distance an UNRELATED sample-variety pair produces?"
+# Nothing is written to config.yml; the table and plot are there to inform the
+# value you enter.
 #
-# The trick is that Step 3 already computed the distance from every farmer
-# sample to every reference bin (Variety_Level_Scores_*.csv). For any one
-# sample, at most one of those bins is its variety; every other pair in that
-# table is a mismatch. Pooling the mismatched distances gives an empirical
-# null distribution that needs no labels, no truth set and no assumptions
-# about how common each variety is.
-#
-# A threshold is then just a low quantile of that null. Setting it at the 2nd
-# percentile means: "a distance this small turns up in 2% of unrelated pairs."
-# That is a false-positive rate, stated up front, in the same units the user
-# already has to think in. It is the same logic as a BLAST E-value or a
-# mass-spectrometry decoy database.
-#
-# WHAT IT DOES NOT DO
-# -------------------
-# It does not write to config.yml and it does not pick a threshold for you.
-# It writes a table and a plot, prints a paste-ready block, and stops. The
-# number is entered by hand, which keeps the decision reviewable and keeps
-# Step 4 reading a single source of truth (config.yml).
-#
-# INPUTS  (all Step 1-3 outputs, all already on disk at the pause)
-#   03_Score_Calculation_Output/Variety_Level_Scores_<pipeline>.csv   required
-#   01_Reference_Characterization_Output/Reference_Signatures.csv     optional
-#   02_Threshold_Validation_Output/Threshold_Suggestions.csv          optional
-#   config$metadata_file                                             optional
-#
-# OUTPUTS (written beside the Step 3 diagnostics, so the pause has one folder)
-#   03_Score_Calculation_Output/Threshold_Decision_Table.csv
-#   03_Score_Calculation_Output/Threshold_Decision_Per_Variety.csv
-#   03_Score_Calculation_Output/Plot_Threshold_Decision.pdf
+# Inputs:  03_Score_Calculation_Output/Variety_Level_Scores_<pipeline>.csv
+#          Reference_Signatures.csv, Threshold_Suggestions.csv and the
+#          metadata file (optional)
+# Outputs: Threshold_Decision_Table.csv, Threshold_Decision_Per_Variety.csv and
+#          Plot_Threshold_Decision.pdf in 03_Score_Calculation_Output/
 # ==============================================================================
 
 
-# ==============================================================================
-# SECTION 1: DEFAULTS
-# ==============================================================================
-# Everything here can be overridden from the 'threshold_support:' block in
-# config.yml. The defaults are chosen so that an existing config still runs.
+# 1. Defaults ------------------------------------------------------------------
+# Each setting can be changed in the threshold_support block of config.yml
 
 TDS_DEFAULTS <- list(
 
-  # The one dial. 0.02 = "accept a distance that 2% of unrelated pairs reach".
+  # Share of unrelated pairs a threshold may accept
   target_fpr = 0.02,
 
-  # Other values shown in the table, so the cost of moving the dial is visible.
+  # Other rates shown in the table for comparison
   fpr_grid = c(0.005, 0.01, 0.02, 0.03, 0.05),
 
-  # Drop each bin's nearest neighbouring bin from the null. Those pairs
-  # (BAZOOKA vs BAZOOKA IR) are not really unrelated, so leaving them in makes
-  # the null pessimistic and the threshold tighter. FALSE is the conservative
-  # choice and the default: the nearest neighbour supplies exactly the hardest
-  # negatives a threshold exists to reject.
+  # Remove each bin's nearest neighbour from the null. FALSE keeps the closest
+  # (hardest) pairs in, which gives a stricter threshold.
   exclude_nearest_neighbour = FALSE,
 
-  # Also derive a threshold per bin and report the spread. This is a
-  # DIAGNOSTIC, not a recommendation: config.yml takes one number per
-  # pipeline, and a per-variety rule needs its own justification.
+  # Also report a threshold per bin (diagnostic only)
   per_variety_diagnostic = TRUE,
 
-  # Always build the table, even when thresholds are already set. Off by
-  # default so that the second pass goes straight to Step 4.
+  # Build the table on every run, not only at the pause
   always = FALSE,
 
-  # --- optional label check ---------------------------------------------------
-  # Sources whose purported variety is reliable enough to score against. Pick
-  # these on provenance grounds BEFORE looking at any agreement rate, or the
-  # check stops being independent. NULL skips it.
+  # Label check: sources whose purported variety is reliable enough to score
+  # against. Choose them before looking at agreement rates. NULL skips it.
   trusted_sources = NULL,
 
-  # Name pairs to score as "Similar" rather than "Different" (known synonyms
-  # or near-identical releases).
+  # Name pairs counted as "Similar" rather than "Different"
   similar_families = NULL,
 
-  # Consensus values that mean "no call".
+  # Consensus values that mean "no call"
   no_consensus = c("None", "Unassigned")
 )
 
 
-# ==============================================================================
-# SECTION 2: SMALL HELPERS
-# ==============================================================================
+# 2. Small helpers -------------------------------------------------------------
 
-# Sample IDs are numeric-looking but are identifiers. Read them as character or
-# leading zeros and large IDs silently change.
+# Read a score table with sample IDs as text
 tds_read <- function(path) {
   read.csv(path, stringsAsFactors = FALSE,
            colClasses = c(Farmer_Sample_ID = "character"))
 }
 
-# Resolve one setting: config first, then the default.
+# One setting: config first, then the default
 tds_opt <- function(config, name) {
   user <- config$threshold_support[[name]]
   if (is.null(user)) TDS_DEFAULTS[[name]] else user
 }
 
-# Best match for each sample: argmin over bins. No threshold is consulted here,
-# which is the whole reason the null is not circular - assignment happens
-# before, and independently of, any cut-off.
+# Best bin for each sample. No threshold is used here, so the null built from
+# the remaining bins does not depend on any cut-off.
 tds_best_match <- function(scores) {
   o <- scores[order(scores$Farmer_Sample_ID, scores$Distance), ]
   o[!duplicated(o$Farmer_Sample_ID), ]
 }
 
-# Youden's J at one cut-point: sensitivity + specificity - 1.
+# Youden's J at one cut-point (sensitivity + specificity - 1)
 tds_youden_j <- function(score, positive, cut) {
   if (!any(positive) || !any(!positive)) return(NA_real_)
   mean(score[positive]  <= cut, na.rm = TRUE) -
   mean(score[!positive] <= cut, na.rm = TRUE)
 }
 
-# "LONGE5 var b" -> "LONGE5". Variant suffixes are analyst annotations, not
-# breeder names, so they must not count as a disagreement.
+# Drop analyst variant suffixes ("LONGE5 var b" -> "LONGE5")
 tds_strip_variant <- function(x) sub("[[:space:]]+var[[:space:]]+[a-z]$", "", x)
 
-# Score the purported variety against the call: Same / Similar / Different.
+# Compare the purported variety with the call: Same, Similar or Different
 tds_classify_purported <- function(purported, consensus, similar_families,
                                    no_consensus) {
   out <- rep(NA_character_, length(purported))
@@ -158,10 +118,8 @@ tds_classify_purported <- function(purported, consensus, similar_families,
   out
 }
 
-# Majority label across the pipelines' best matches. Step 4 owns the real
-# consensus; this is a local reconstruction so that the per-bin diagnostics
-# below have something to group by while Step 4 has not run yet. No majority
-# means no group, which is exactly how Step 4 treats it too.
+# Majority label across the pipelines' best matches, used to group the per-bin
+# diagnostics before step 4 has run
 tds_consensus_label <- function(label_matrix, no_consensus) {
 
   apply(label_matrix, 1, function(labels) {
@@ -174,24 +132,17 @@ tds_consensus_label <- function(label_matrix, no_consensus) {
 }
 
 
-# ==============================================================================
-# SECTION 3: THE EMPIRICAL NULL
-# ==============================================================================
+# 3. Empirical null ------------------------------------------------------------
 
-# Pooled null for one pipeline: the distance of every (sample, bin) pair where
-# the bin is NOT the one the sample was assigned to.
-#
-# With 1,122 samples and 10 bins there are 11,220 pairs, of which 1,122 are
-# best matches; the remaining ~10,098 are the null. It is large, it is free,
-# and it does not depend on how common any variety happens to be in the survey.
+# Pooled null for one pipeline: distances of every (sample, bin) pair where the
+# bin is not the sample's best match
 tds_pooled_null <- function(scores, assignment, nearest_map = NULL,
                             exclude_nearest = FALSE) {
 
   d <- merge(scores, assignment, by = "Farmer_Sample_ID")
   d <- d[d$Representative_Label != d$assigned_label, ]
 
-  # Optionally remove the assigned bin's nearest neighbour. Keep this FALSE to
-  # stay conservative; see the note in SECTION 1.
+  # Optionally drop the assigned bin's nearest neighbour (see defaults)
   if (exclude_nearest && !is.null(nearest_map)) {
     nn <- nearest_map$nearest[match(d$assigned_label, nearest_map$label)]
     d  <- d[is.na(nn) | d$Representative_Label != nn, ]
@@ -200,8 +151,7 @@ tds_pooled_null <- function(scores, assignment, nearest_map = NULL,
   d$Distance[is.finite(d$Distance)]
 }
 
-# Per-bin null: for bin v, the distances to v of every sample NOT assigned to v.
-# Used for the per-variety diagnostic only.
+# Per-bin null: distances to bin v of every sample not assigned to v
 tds_per_bin_nulls <- function(scores, assignment) {
 
   d <- merge(scores, assignment, by = "Farmer_Sample_ID")
@@ -210,20 +160,19 @@ tds_per_bin_nulls <- function(scores, assignment) {
   split(d$Distance, d$Representative_Label)
 }
 
-# A threshold is a low quantile of the null. That is the entire estimator.
+# Threshold = the target_fpr quantile of the null
 tds_threshold_from_null <- function(null_values, target_fpr) {
   if (length(null_values) == 0) return(NA_real_)
   as.numeric(quantile(null_values, target_fpr, na.rm = TRUE))
 }
 
 
-# ==============================================================================
-# SECTION 4: MAIN
-# ==============================================================================
+# 4. Run decision support ------------------------------------------------------
 
+# Build the decision table, per-variety diagnostic and plot from a config list
 run_threshold_decision_support <- function(config) {
 
-  # --- 4.1 settings -----------------------------------------------------------
+  # Settings
   target_fpr      <- tds_opt(config, "target_fpr")
   fpr_grid        <- sort(unique(c(tds_opt(config, "fpr_grid"), target_fpr)))
   exclude_nearest <- isTRUE(tds_opt(config, "exclude_nearest_neighbour"))
@@ -231,7 +180,7 @@ run_threshold_decision_support <- function(config) {
   trusted_sources <- tds_opt(config, "trusted_sources")
   no_consensus    <- tds_opt(config, "no_consensus")
 
-  # similar_families arrives from YAML as a list of 2-element lists.
+  # similar_families comes from YAML as a list of pairs
   similar_families <- tds_opt(config, "similar_families")
   if (is.null(similar_families)) similar_families <- list()
   similar_families <- lapply(similar_families, as.character)
@@ -240,9 +189,7 @@ run_threshold_decision_support <- function(config) {
   ref_dir   <- file.path(config$output_dir, "01_Reference_Characterization_Output")
   val_dir   <- file.path(config$output_dir, "02_Threshold_Validation_Output")
 
-  # --- 4.2 which pipelines actually have scores on disk -----------------------
-  # Intersecting with the files present means a stale Variety_Level_Scores file
-  # from a previous pipeline selection cannot sneak into the table.
+  # Pipelines with score files on disk
   available <- sub("^Variety_Level_Scores_(.*)\\.csv$", "\\1",
                    basename(Sys.glob(file.path(score_dir,
                                                "Variety_Level_Scores_*.csv"))))
@@ -261,11 +208,11 @@ run_threshold_decision_support <- function(config) {
           "  (a distance this small occurs in ",
           format(100 * target_fpr, trim = TRUE), "% of unrelated pairs)")
 
-  # --- 4.3 load the score tables and derive assignments -----------------------
+  # Load the score tables and best matches
   scores      <- list()
   assignments <- list()
-  best_dist   <- list()   # per pipeline: named vector, sample -> best distance
-  best_label  <- list()   # per pipeline: named vector, sample -> best bin
+  best_dist   <- list()   # sample -> best distance
+  best_label  <- list()   # sample -> best bin
 
   for (p in pipelines) {
 
@@ -280,7 +227,7 @@ run_threshold_decision_support <- function(config) {
     best_label[[p]]  <- setNames(bm$Representative_Label, bm$Farmer_Sample_ID)
   }
 
-  # One row per sample, in a stable order, so the pipelines line up.
+  # One row per sample, in a fixed order, so the pipelines line up
   sample_ids <- sort(unique(unlist(lapply(assignments, `[[`, "Farmer_Sample_ID"))))
 
   label_matrix <- sapply(pipelines, function(p) best_label[[p]][sample_ids])
@@ -295,10 +242,8 @@ run_threshold_decision_support <- function(config) {
 
   message("samples   : ", length(sample_ids))
 
-  # --- 4.4 nearest-neighbour map, per pipeline --------------------------------
-  # Reference_Signatures.csv is long by pipeline, so it MUST be filtered by
-  # pipeline before de-duplicating - otherwise one pipeline's geometry gets
-  # applied to another's distances, which are on a different scale.
+  # Nearest-neighbour map per pipeline. Reference_Signatures.csv has one block
+  # per pipeline, so it is filtered by pipeline first.
   nearest_maps <- list()
   sig_path <- file.path(ref_dir, "Reference_Signatures.csv")
 
@@ -312,14 +257,13 @@ run_threshold_decision_support <- function(config) {
     }
   }
 
-  # --- 4.5 the pipeline's own Step 2 candidates, for comparison ---------------
+  # Step 2 candidates, for comparison
   own <- NULL
   sugg_path <- file.path(val_dir, "Threshold_Suggestions.csv")
   if (file.exists(sugg_path)) own <- read.csv(sugg_path, stringsAsFactors = FALSE)
 
-  # --- 4.6 optional label check ----------------------------------------------
-  # An independent yardstick: samples from sources that ought to know what they
-  # sold. Used to REPORT Youden's J per candidate, never to choose the value.
+  # Optional label check against trusted sources. Reported as Youden's J only,
+  # never used to choose the value.
   check <- NULL
 
   if (!is.null(trusted_sources) && !is.null(config$metadata_file) &&
@@ -362,7 +306,7 @@ run_threshold_decision_support <- function(config) {
     message("label check: unavailable - the verification columns will be blank")
   }
 
-  # --- 4.7 score every candidate for every pipeline ---------------------------
+  # Score every candidate threshold for every pipeline
   rows        <- list()
   per_variety <- list()
   recommended <- setNames(rep(NA_real_, length(pipelines)), pipelines)
@@ -376,7 +320,7 @@ run_threshold_decision_support <- function(config) {
                               nearest_maps[[p]], exclude_nearest)
     nulls[[p]] <- null_p
 
-    # --- candidates: the FPR grid ---------------------------------------------
+    # Candidates from the FPR grid
     cand <- data.frame(
       candidate = sprintf("null FPR %s%%", format(100 * fpr_grid, trim = TRUE)),
       threshold = vapply(fpr_grid,
@@ -384,7 +328,7 @@ run_threshold_decision_support <- function(config) {
                          numeric(1)),
       stringsAsFactors = FALSE)
 
-    # --- candidates: what Step 2 suggested from the reference panel -----------
+    # Candidates suggested by step 2
     if (!is.null(own) && p %in% own$Pipeline) {
       o <- own[own$Pipeline == p, ][1, ]
       cand <- rbind(cand, data.frame(
@@ -399,9 +343,7 @@ run_threshold_decision_support <- function(config) {
         stringsAsFactors = FALSE))
     }
 
-    # --- candidate: whatever is currently sitting in config.yml ---------------
-    # Only if it is a plain number. The keyword forms ("median", "calibrated")
-    # are resolved inside Step 4, not here.
+    # The value currently in config.yml, if it is a number
     current <- config$thresholds[[p]]
     if (!is.null(current) && is.numeric(current)) {
       cand <- rbind(cand, data.frame(candidate = "currently in config.yml",
@@ -409,10 +351,8 @@ run_threshold_decision_support <- function(config) {
                                      stringsAsFactors = FALSE))
     }
 
-    # --- the per-bin fairness diagnostic --------------------------------------
-    # If a threshold passes 90% of one variety and 20% of another, it is
-    # selecting varieties rather than match quality. The SD of the per-bin pass
-    # rate is the compact way to see that.
+    # Spread of pass rates across bins. A large SD means the threshold favours
+    # some varieties over others.
     bin_pass_sd <- function(cut) {
       by_bin <- split(farmer_best, consensus)
       by_bin <- by_bin[!names(by_bin) %in% no_consensus]
@@ -432,16 +372,16 @@ run_threshold_decision_support <- function(config) {
         candidate    = cand$candidate[i],
         threshold    = round(t, 5),
 
-        # what fraction of unrelated pairs this cut would admit
+        # share of unrelated pairs this cut accepts
         null_fpr     = round(mean(null_p <= t, na.rm = TRUE), 4),
 
-        # what fraction of farmer samples it would pass
+        # share of farmer samples it passes
         farmer_pass  = round(mean(farmer_best <= t, na.rm = TRUE), 3),
 
-        # fairness across varieties (lower is more even)
+        # evenness across varieties (lower is more even)
         bin_pass_sd  = round(bin_pass_sd(t), 1),
 
-        # the two label-check columns, blank when no trusted sources
+        # label-check columns, blank without trusted sources
         pc_retention = if (is.null(check)) NA_real_ else
                          round(mean(farmer_best[check$rows][check$y] <= t,
                                     na.rm = TRUE), 3),
@@ -453,7 +393,7 @@ run_threshold_decision_support <- function(config) {
 
     recommended[p] <- tds_threshold_from_null(null_p, target_fpr)
 
-    # --- per-variety diagnostic ----------------------------------------------
+    # Per-variety diagnostic
     if (do_per_variety) {
       nv <- tds_per_bin_nulls(scores[[p]], assignments[[p]])
       tv <- vapply(nv, function(v) tds_threshold_from_null(v, target_fpr),
@@ -472,7 +412,7 @@ run_threshold_decision_support <- function(config) {
   table_out <- do.call(rbind, rows)
   table_out <- table_out[order(table_out$pipeline, table_out$threshold), ]
 
-  # --- 4.8 write the table ----------------------------------------------------
+  # Write the table
   table_path <- file.path(score_dir, "Threshold_Decision_Table.csv")
   write.csv(table_out, table_path, row.names = FALSE, na = "")
 
@@ -495,10 +435,8 @@ run_threshold_decision_support <- function(config) {
     }
   }
 
-  # --- 4.9 the plot -----------------------------------------------------------
-  # One panel per pipeline: the farmer best-match distribution in black, the
-  # unrelated-pair null shaded in red, the recommended cut dashed. If the black
-  # curve does not clear the red one, no threshold can rescue that pipeline.
+  # Plot: farmer best-match distances (black), the null (red) and the
+  # suggested cut (dashed), one panel per pipeline
   plot_path <- file.path(score_dir, "Plot_Threshold_Decision.pdf")
   pdf(plot_path, width = 10, height = 3.4 * length(pipelines))
   par(mfrow = c(length(pipelines), 1), mar = c(4, 4, 3, 1))
@@ -531,7 +469,7 @@ run_threshold_decision_support <- function(config) {
   }
   dev.off()
 
-  # --- 4.10 the paste-ready block --------------------------------------------
+  # Print a block ready to paste into config.yml
   message("\n--- Suggested block, at FPR ", target_fpr, " ---")
   message("Copy into config.yml only if the table and the plot support it:\n")
   message("thresholds:")
