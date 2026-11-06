@@ -1,67 +1,38 @@
-# =============================================================================
-# SCRIPT: 00_distance_functions.R
-# =============================================================================
-# Author: Bioinformatics Analyst
+# ==============================================================================
+# Title:       Distance functions
+# Author:      Davis Gimode
+# Description: This script holds the distance metrics and sample statistics
+#              shared by every step of the pipeline.
 #
-# PURPOSE
-# -------
-# Single, authoritative definition of every genetic distance and every
-# sample-level statistic used anywhere in the pipeline.
+# Workflow:
+#   1. Constants and file reading
+#   2. Small shared helpers
+#   3. Nei's distance
+#   4. Identity by state (IBS)
+#   5. Allele fraction distance
+#   6. Within-sample diversity
+#   7. Per-sample QC
+#   8. Variety-level aggregation
+#   9. Two-component mixture geometry
+#   10. Two-component unmixing (count data)
+#   11. Match quality scale
+#   12. External reference-by-reference distances
+#   13. Label-level reference matrices
 #
-# WHY THIS FILE EXISTS
-# --------------------
-# Scripts 01, 02, 03 and 04 previously each carried their own inline copy of the
-# Nei and Allele-Fraction formulae. Those copies drifted apart, which meant
-# farmer scores were not always on the same scale as the reference-derived
-# thresholds they were compared against. Every metric now lives here exactly
-# once, so a change is by construction applied everywhere.
-#
-# THE MISSINGNESS RULE (applies to all three metrics)
-# ---------------------------------------------------
-# Every distance is computed PAIRWISE-COMPLETE on UN-IMPUTED data: for a pair of
-# samples, only loci called in BOTH samples contribute, and the normalising
-# terms are restricted to that same locus set.
-#
-# This matters because the three metrics used to disagree for purely technical
-# reasons:
-#   - Nei   inflated distances with missingness (J_xy was pairwise-complete but
-#           j_diag was not, so the denominator was too large)
-#   - IBS   shrank distances (it ran on snpReady mean-imputed genotypes, which
-#           pull every sample toward the panel mean)
-#   - AF    inflated distances (a locus missing in one sample scored the maximum
-#           dissimilarity of 1.0)
-# Since call rate correlates with sample quality, those biases were systematic,
-# not random - and cross-pipeline disagreement is interpreted as biology by the
-# consensus logic in script 04.
-#
-# DATA-FORMAT COMPATIBILITY
-# -------------------------
-# The pipeline accepts true DArT counts ("counts") or numeric 0/1/2 genotypes
-# ("numeric_standard" / "numeric_dart"). Numeric input is converted upstream to
-# SYNTHETIC counts in which a locus carries a total depth of exactly 2.
-# Consequences, handled explicitly below:
-#   - Nei and IBS are unaffected (they use allele fractions / called genotypes).
-#   - The Allele-Fraction pipeline is skipped for numeric input (run_af = FALSE),
-#     because synthetic counts carry no real dosage information.
-#   - Within-sample diversity uses an estimator that requires depth >= 2 and
-#     degrades ANALYTICALLY to classical observed heterozygosity when depth is
-#     exactly 2. One formula therefore serves both input formats.
-#   - Mean read depth is reported as NA for numeric input; call rate stays valid.
-# =============================================================================
+# All distances are computed on loci called in both samples of a pair, without
+# imputation. Numeric 0/1/2 input is turned into counts with a depth of 2 per
+# locus before it reaches these functions.
+# ==============================================================================
 
 
-# =============================================================================
-# SECTION 0: PIPELINE CONSTANTS
-# =============================================================================
+# 1. Constants and file reading ------------------------------------------------
 
-# Bumped whenever a change alters numeric output. Run_pipeline.R compares this
-# against the value stamped into pipeline_config.rds and invalidates the
-# file-existence cache on a mismatch, so a stale Phase-1 output can never be
-# silently reused after the metrics change.
+# Version stamp. Run_pipeline.R recomputes everything when cached outputs carry
+# a different version, so it should be raised whenever results change.
 PIPELINE_VERSION <- "2.0.0"
 
 
-# --- NULL-coalescing operator, used throughout for config defaults ----------
+# Return b when a is NULL (used for config defaults)
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 
@@ -84,19 +55,9 @@ load_packages <- function(pkgs) {
 }
 
 
-# --- Reading CSVs without destroying identifiers ----------------------------
-# read.csv() type-converts, so a column of purely numeric sample names such as
-# "6865" is silently returned as <integer>. Two failure modes follow:
-#
-#   1. a join against the same IDs held as <character> fails outright with
-#      "Can't join x$Sample_ID with y$Sample_ID due to incompatible types"
-#   2. worse, leading zeros are destroyed - "007" becomes 7 - so an ID read from
-#      one file can no longer be matched to the same ID read from another, and
-#      that failure is SILENT
-#
-# Sample and variety names arrive from the header of the counts file (always
-# character) and from metadata (type-converted), so the two sides of a join can
-# easily disagree. Every read of a file carrying identifiers goes through this.
+# Columns that hold sample, marker or variety names. These are always read as
+# text, which is necessary to keep leading zeros and to make IDs from
+# different files match.
 PIPELINE_ID_COLUMNS <- c(
   "Sample_ID", "short_name", "MarkerName",
   "Farmer_Sample_ID", "Reference_Sample_ID",
@@ -109,6 +70,7 @@ PIPELINE_ID_COLUMNS <- c(
   "candidate_synonym", "proposed_representative", "variety", "material_class"
 )
 
+# Read a CSV, keeping the ID columns as text
 read_csv_ids_as_character <- function(path, ...) {
 
   header <- names(utils::read.csv(path, nrows = 0, ...))
@@ -124,15 +86,7 @@ read_csv_ids_as_character <- function(path, ...) {
 }
 
 
-# --- Reading a matrix whose ROW NAMES are identifiers -----------------------
-# read.csv(row.names = 1) type-converts the row-name column as well, so a
-# genotype or distance matrix whose rows are sample IDs comes back with "00042"
-# turned into 42. Nothing errors - the ID simply no longer matches the same
-# sample read from anywhere else, and the failure surfaces much later as
-# "subscript out of bounds".
-#
-# write.csv() emits an empty first header field for the row-name column, so the
-# header is not ragged and colClasses can be applied positionally.
+# Read a matrix whose row names are sample IDs, keeping the IDs as text
 read_matrix_ids_as_character <- function(path, ...) {
 
   header_line <- readLines(path, n = 1, warn = FALSE)
@@ -146,7 +100,7 @@ read_matrix_ids_as_character <- function(path, ...) {
 }
 
 
-# --- Read a square distance matrix, preserving identifiers ------------------
+# Read a square distance matrix, keeping the IDs as text
 read_square_matrix <- function(path, ...) {
   m <- as.matrix(read_matrix_ids_as_character(path, ...))
   colnames(m) <- rownames(m)
@@ -154,21 +108,15 @@ read_square_matrix <- function(path, ...) {
 }
 
 
-# =============================================================================
-# SECTION 1: SMALL SHARED HELPERS
-# =============================================================================
+# 2. Small shared helpers ------------------------------------------------------
 
-# --- Is this data source carrying real read depth? --------------------------
-# Everything depth-dependent in the pipeline routes through this one predicate,
-# so there is a single place to reason about format differences.
+# TRUE for real read counts, FALSE for numeric input converted to counts
 is_count_data <- function(data_format) {
   identical(data_format, "counts")
 }
 
 
-# --- Total read depth per locus per sample ----------------------------------
-# Zero depth means "no data", which we represent as NA from here on so that it
-# propagates correctly into every downstream mask.
+# Total depth per locus per sample, with zero depth stored as NA
 locus_depth <- function(ref_counts, alt_counts) {
   depth <- as.matrix(ref_counts) + as.matrix(alt_counts)
   depth[depth == 0] <- NA
@@ -176,15 +124,10 @@ locus_depth <- function(ref_counts, alt_counts) {
 }
 
 
-# --- Allele fraction matrix (loci x samples) --------------------------------
-# The alternate-allele fraction is the quantitative signal that bulked and
-# admixed samples actually live in, so it is computed once here and reused by
-# the AF distance, the diversity estimator and the mixture fit.
-#
-# min_depth : loci below this depth are set to NA for this purpose only
-# shrink    : apply a Jeffreys (Beta(0.5, 0.5)) posterior mean instead of the
-#             raw ratio. This pulls low-depth loci gently toward 0.5 rather than
-#             letting a 1-read locus assert a fraction of exactly 0 or 1.
+# Alternate allele fraction (loci x samples)
+#   min_depth: loci below this depth are set to NA
+#   shrink:    use (alt + 0.5) / (depth + 1), which pulls low-depth loci slightly
+#              toward 0.5 so a single read cannot set a fraction of 0 or 1
 allele_fraction_matrix <- function(ref_counts,
                                    alt_counts,
                                    min_depth = 1,
@@ -200,24 +143,21 @@ allele_fraction_matrix <- function(ref_counts,
     alt_counts / depth
   }
 
-  # Enforce the depth floor after the ratio, so shrinkage is not undone.
+  # The depth filter is applied after shrinkage so it is not undone
   p_alt[is.na(depth) | depth < min_depth] <- NA
 
   p_alt
 }
 
 
-# --- Count of loci shared by each pair of samples ---------------------------
-# Returned as a samples x samples integer matrix. Used to blank out pairs whose
-# overlap is too small for any distance to be trustworthy.
-#
-# mask_loci_by_sample : logical matrix, loci x samples, TRUE where called
+# Number of loci shared by each pair of samples (samples x samples).
+# mask_loci_by_sample is a logical loci x samples matrix, TRUE where called.
 pairwise_overlap <- function(mask_loci_by_sample) {
   crossprod(mask_loci_by_sample * 1)
 }
 
 
-# --- Blank out pairs with insufficient shared data --------------------------
+# Set distances to NA for pairs that share too few loci
 apply_overlap_floor <- function(dist_matrix,
                                 overlap_counts,
                                 n_loci_total,
@@ -243,19 +183,10 @@ apply_overlap_floor <- function(dist_matrix,
 }
 
 
-# --- Make a distance matrix safe for hclust() -------------------------------
-# The overlap floor deliberately sets low-information pairs to NA, but hclust()
-# cannot accept NA and fails with the opaque
-#     "NA/NaN/Inf in foreign function call (arg 10)".
-#
-# Those pairs are given the largest OBSERVED distance instead. That is the
-# conservative reading of "we cannot tell how similar these two are": the pair is
-# pushed as far apart as anything in the panel, so such samples attach near the
-# root of the tree, are never proposed as synonyms, and are visually obvious.
-#
-# Only clustering and plotting use this. The SCORES keep their NAs, so a farmer
-# sample with too little overlap still reports NA rather than a fabricated
-# distance, and simply does not contribute to the consensus.
+# Prepare a distance matrix for hclust(), which cannot handle NA. Pairs with
+# too little shared data get the largest observed distance, so they join the
+# tree near the root and are never proposed as synonyms. Only clustering and
+# plots use this; the scores keep their NAs.
 as_hclust_safe_dist <- function(dist_matrix, label = "distance matrix") {
 
   D <- as.matrix(dist_matrix)
@@ -288,23 +219,9 @@ as_hclust_safe_dist <- function(dist_matrix, label = "distance matrix") {
 }
 
 
-# =============================================================================
-# SECTION 2: NEI'S STANDARD GENETIC DISTANCE (pairwise-complete)
-# =============================================================================
-# D = -ln(I),  I = J_xy / sqrt(J_x * J_y)
-#
-# The correction relative to earlier versions of the pipeline is that J_x and
-# J_y are now restricted to the loci SHARED with the partner sample, exactly as
-# J_xy already was. Implemented with three crossproducts:
-#
-#   A = p_alt (NA -> 0), B = p_ref (NA -> 0), M = 1/0 called-indicator
-#   J_xy[i,j] = sum over shared loci of (p_alt_i*p_alt_j + p_ref_i*p_ref_j)
-#   S[i,j]    = sum over shared loci of (p_alt_i^2  + p_ref_i^2 )   <- J_x
-#   S[j,i]                                                          <- J_y
-#
-# Because A and B are zero wherever a sample is uncalled, the product with the
-# partner's mask automatically restricts each sum to the shared locus set.
-# =============================================================================
+# 3. Nei's distance ------------------------------------------------------------
+# D = -ln(I), with I = J_xy / sqrt(J_x * J_y), where J_x and J_y are summed over
+# the loci shared with the partner sample, as J_xy is.
 
 calc_nei_distance <- function(ref_counts,
                               alt_counts,
@@ -323,7 +240,8 @@ calc_nei_distance <- function(ref_counts,
 
   called <- !is.na(p_alt)
 
-  # Zero-filling is what makes the crossproducts pairwise-complete.
+  # Setting uncalled loci to zero keeps them out of all three sums, so each
+  # pair is compared only on loci called in both samples
   A <- p_alt; A[!called] <- 0
   B <- p_ref; B[!called] <- 0
   M <- called * 1
@@ -336,11 +254,10 @@ calc_nei_distance <- function(ref_counts,
   I <- J_xy / denom
   I[!is.finite(I)] <- NA
 
-  # pmax() rather than an additive epsilon: a pair sharing no alleles at all
-  # would otherwise produce -log(0) = Inf and poison every summary statistic.
+  # Avoids Inf for pairs that share no alleles
   D <- -log(pmax(I, eps))
 
-  # Tiny negatives are floating-point noise around identical samples.
+  # Small negatives are rounding error between identical samples
   D[!is.na(D) & D < 0] <- 0
   diag(D) <- 0
 
@@ -357,15 +274,9 @@ calc_nei_distance <- function(ref_counts,
 }
 
 
-# =============================================================================
-# SECTION 3: IDENTITY BY STATE (on un-imputed genotypes)
-# =============================================================================
-# snpgdsIBS() is already pairwise-complete internally, so the only change that
-# was needed here is WHAT we feed it: the un-imputed 0/1/2 matrix rather than
-# snpReady's mean-imputed M.clean.
-#
-# geno : samples x markers, values 0 / 1 / 2, NA for uncalled
-# =============================================================================
+# 4. Identity by state (IBS) ---------------------------------------------------
+# geno: samples x markers, coded 0/1/2 with NA for uncalled loci. The matrix is
+# not imputed, since imputation pulls every sample toward the panel mean.
 
 calc_ibs_distance <- function(geno,
                               work_dir,
@@ -380,9 +291,7 @@ calc_ibs_distance <- function(geno,
 
   geno <- geno[sample_ids, , drop = FALSE]
 
-  # Called unqualified, matching the rest of the pipeline: the install_and_load_*
-  # helpers attach SNPRelate before any of this runs. The explicit check turns a
-  # confusing "object not found" into an actionable message.
+  # SNPRelate is attached by the step scripts before this runs
   if (!exists("snpgdsCreateGeno")) {
     stop("SNPRelate is not attached. Call the script's install_and_load_* helper first.")
   }
@@ -405,17 +314,15 @@ calc_ibs_distance <- function(geno,
 
   ibs_res <- snpgdsIBS(gds, autosome.only = FALSE, verbose = FALSE)
 
-  # Label from the sample.id carried on the RETURNED object, never from the
-  # requested order: snpgdsIBS() reports in the GDS internal order, and
-  # labelling from the wrong vector silently transposes sample identities.
+  # snpgdsIBS() returns samples in its own order, so labels must come from the
+  # returned object
   D <- 1 - ibs_res$ibs
   dimnames(D) <- list(ibs_res$sample.id, ibs_res$sample.id)
 
   D[!is.na(D) & D < 0] <- 0
   diag(D) <- 0
 
-  # Restore the caller's ordering so every metric returns matrices in the same
-  # row/column order.
+  # Back to the input order, to match the other metrics
   D <- D[rownames(geno), rownames(geno), drop = FALSE]
 
   mask <- t(!is.na(geno))   # loci x samples, to match pairwise_overlap()
@@ -429,27 +336,10 @@ calc_ibs_distance <- function(geno,
 }
 
 
-# =============================================================================
-# SECTION 4: ALLELE-FRACTION DISTANCE (depth-invariant)
-# =============================================================================
-# d(i,j) = mean over shared loci of |p_alt_i - p_alt_j|
-#
-# WHY THIS CHANGED
-# ----------------
-# The previous formulation differenced raw COUNTS:
-#     (|ref_i - ref_j| + |alt_i - alt_j|) / (ref_i + alt_i + ref_j + alt_j)
-# When both samples have the same depth D at a locus that reduces EXACTLY to
-# |p_alt_i - p_alt_j|, which is the intended quantity. But when depths differ
-# and the genotypes are IDENTICAL it reduces to |d_i - d_j| / (d_i + d_j):
-# two hom-ref samples at depths 100 and 10 scored 0.82 dissimilarity. A locus
-# missing in one sample scored 1.0.
-#
-# Converting to fractions before differencing preserves the intended behaviour
-# in the balanced case and removes the depth term everywhere else. The metric is
-# bounded in [0, 1].
-#
-# NOTE: this shifts the AF scale downward, so AF thresholds must be re-derived.
-# =============================================================================
+# 5. Allele fraction distance --------------------------------------------------
+# d(i, j) = mean over shared loci of |p_alt_i - p_alt_j|, bounded between 0
+# and 1. Working on fractions rather than raw counts keeps the distance
+# independent of read depth.
 
 calc_af_distance <- function(p_mat,
                              cols_a           = NULL,
@@ -472,10 +362,7 @@ calc_af_distance <- function(p_mat,
   D <- matrix(NA_real_, nrow = length(cols_a), ncol = length(cols_b),
               dimnames = list(cols_a, cols_b))
 
-  # Loop over the (usually smaller) reference side and vectorise across the
-  # other side. The mean absolute difference is an L1 norm, so it cannot be
-  # expressed as a matrix product - but one pass per column is far cheaper than
-  # the scalar double loop this replaces.
+  # One pass per reference column, vectorised across the other samples
   for (j in seq_along(cols_b)) {
 
     diff_mat <- abs(P_a - P_b[, j])
@@ -488,7 +375,7 @@ calc_af_distance <- function(p_mat,
     D[, j] <- vals
   }
 
-  # Self-comparisons are exactly zero by definition.
+  # A sample compared with itself is exactly zero
   same <- intersect(cols_a, cols_b)
   if (length(same) > 0) D[cbind(same, same)] <- 0
 
@@ -496,71 +383,15 @@ calc_af_distance <- function(p_mat,
 }
 
 
-# =============================================================================
-# SECTION 5: WITHIN-SAMPLE ALLELIC DIVERSITY
-# =============================================================================
+# 6. Within-sample diversity ---------------------------------------------------
 # For a locus with depth d and k alternate reads:
+#   h = 2k(d - k) / (d(d - 1)),  d >= 2
+# This is an unbiased estimate of 2p(1 - p) at any depth, so low-coverage
+# samples are not pushed toward homozygosity. The sample value is the mean over
+# loci and ranges from 0 to 0.5. It is reported as Adjusted_Ho.
 #
-#     h = 2 * k * (d - k) / (d * (d - 1)),   requires d >= 2
-#
-# This is the unbiased estimator of 2p(1-p): its expectation equals the true
-# value at ANY depth >= 2, because the binomial sampling noise cancels
-# analytically. It is the probability that two randomly drawn reads at that
-# locus differ.
-#
-# WHY NOT CALLED HETEROZYGOSITY
-# -----------------------------
-# The previous approach called a locus heterozygous when the allele fraction
-# fell in [0.2, 0.8] at depth >= 5. That makes the statistic a function of
-# coverage: a true heterozygote at depth 5 has a 2*0.5^5 ~ 6% chance of yielding
-# 0 or 5 alternate reads and being scored homozygous, rising to 25% at depth 3.
-# Lower-depth samples therefore showed systematically lower apparent Ho -
-# allelic dropout masquerading as genuine homozygosity. The window also
-# interacted non-monotonically with depth (1/5 = 0.20 counts as het, 1/6 = 0.167
-# does not), and because the denominator only counted loci above the depth
-# floor, each sample was scored on a different locus set.
-#
-# WHAT THE NUMBER MEANS, AND ITS RANGE
-# ------------------------------------
-# The reported value is the mean of 2p(1-p) over loci, i.e. the probability that
-# two randomly drawn alleles at a random locus differ. Its maximum is therefore
-# 0.5 (reached when every locus sits at allele frequency 0.5), NOT 1.0.
-#
-# For a single individual it is 0.5 x observed heterozygosity. For a BULKED
-# sample it is the allelic diversity of the pool, which is the more meaningful
-# quantity - but it CANNOT distinguish "every plant heterozygous" from "a
-# population at allele frequency 0.5".
-#
-# A NOTE ON THE NAME
-# ------------------
-# The reported column is called Adjusted_Ho, because that is what it replaces in
-# practice and how it is read by users of the output. Be aware when writing
-# methods text that the quantity is formally gene diversity / expected
-# heterozygosity under Hardy-Weinberg at the sample's own allele fractions, not
-# an observed heterozygosity with a correction applied. The legacy
-# Heterozygosity_Ho column is the true observed-genotype statistic, and it is the
-# depth-confounded one; this is the depth-invariant replacement for it.
-#
-# TWO INPUT FORMATS, ONE SCALE
-# ----------------------------
-# exact_genotype = FALSE (true counts):
-#   reads ARE random draws, so the two-read estimator above is used and the
-#   sampling noise cancels analytically.
-#
-# exact_genotype = TRUE (numeric 0/1/2 converted to synthetic counts):
-#   the "reads" are not draws - the allele fraction is KNOWN exactly (0, 0.5 or
-#   1), so the plug-in value 2p(1-p) is exact and no estimator is required. This
-#   yields 0.5 at a heterozygous locus and 0 at either homozygote, so the mean
-#   is 0.5 x Ho.
-#
-# The branch is NOT cosmetic. Applying the two-read formula to synthetic counts
-# would return 1 (not 0.5) at a heterozygous locus, because at depth 2 a single
-# realisation of an unbiased estimator can exceed the quantity's own maximum.
-# That would put numeric input on a 0-1 scale while count input sat on 0-0.5,
-# and any threshold expressed in diversity units - diversity_tolerance in the
-# state cascade above all - would silently mean two different things depending
-# on the input format.
-# =============================================================================
+# For numeric input the allele fraction is known exactly (0, 0.5 or 1), so
+# 2p(1 - p) is used directly. This keeps both formats on the same 0-0.5 scale.
 
 calc_within_sample_diversity <- function(ref_counts,
                                          alt_counts,
@@ -586,7 +417,7 @@ calc_within_sample_diversity <- function(ref_counts,
 
   } else {
 
-    # The (d - 1) denominator makes depth 2 the hard mathematical floor.
+    # (d - 1) in the denominator makes depth 2 the minimum
     min_depth <- max(2, min_depth)
     if (verbose) cat(paste0("    - Within-sample diversity (two-read estimator, min depth ",
                             min_depth, ")...\n"))
@@ -608,12 +439,9 @@ calc_within_sample_diversity <- function(ref_counts,
 }
 
 
-# =============================================================================
-# SECTION 6: PER-SAMPLE TECHNICAL QC
-# =============================================================================
-# Low call rate and low depth mimic both "complex mixture" and "likely novel",
-# so these columns are what stop a technical failure being reported as biology.
-# =============================================================================
+# 7. Per-sample QC -------------------------------------------------------------
+# Low call rate and low depth can look like a mixture or a novel variety, so
+# these columns separate technical failures from real results.
 
 calc_sample_qc <- function(ref_counts,
                            alt_counts,
@@ -624,18 +452,14 @@ calc_sample_qc <- function(ref_counts,
 
   depth <- ref_counts + alt_counts
 
-  # The !is.na() term is essential, not defensive. DArT counts report an
-  # uncalled locus as 0/0, but numeric 0/1/2 input converts a missing genotype
-  # to NA counts - and "NA > 0" is NA, so colSums() would return NA for every
-  # sample and every QC flag would silently come back "OK".
+  # Missing numeric genotypes become NA counts rather than 0/0, so the NA check
+  # is needed for call rates to be counted correctly
   called <- !is.na(depth) & depth > 0
 
   n_loci    <- colSums(called)
   call_rate <- n_loci / nrow(ref_counts)
 
-  # Depth is only a real measurement for count data. For synthetic counts every
-  # called locus has depth 2 by construction, so reporting it would invite a
-  # meaningless comparison.
+  # Depth means nothing for numeric input (always 2), so it is reported as NA
   mean_depth <- if (is_count_data(data_format)) {
     depth[!called] <- NA
     colMeans(depth, na.rm = TRUE)
@@ -653,9 +477,8 @@ calc_sample_qc <- function(ref_counts,
 }
 
 
-# --- Turn the QC numbers into a single actionable flag ----------------------
-# Thresholds are expressed RELATIVE to the panel, so the same settings work
-# across crops, platforms and marker counts.
+# Turn the QC numbers into a single flag. Cut-offs are fractions of the panel
+# median, so the same settings work across crops and platforms.
 assign_qc_flags <- function(qc_df,
                             min_call_rate_frac_of_median = 0.75,
                             min_depth_frac_of_median     = 0.40,
@@ -679,25 +502,17 @@ assign_qc_flags <- function(qc_df,
 
   low_call <- !is.na(qc_df$Call_Rate) &
               qc_df$Call_Rate < min_call_rate_frac_of_median * med_call
-  flag[low_call] <- "LOW_CALL_RATE"   # takes precedence: it is the root cause
+  flag[low_call] <- "LOW_CALL_RATE"   # takes precedence, since it is usually the cause
 
   qc_df$QC_Flag <- flag
   qc_df
 }
 
 
-# =============================================================================
-# SECTION 7: VARIETY-LEVEL AGGREGATION
-# =============================================================================
-# Assignment used to be 1-NN to a single reference SAMPLE, so one poor-quality
-# replicate could capture a call and ties broke on column order. Aggregating to
-# the representative label first is both less noisy and the unit that
-# classification actually reports.
-#
-# The MEDIAN is the default: reference replicates are meant to be the same
-# material, so a robust centre is appropriate and one bad replicate cannot drag
-# the variety toward every farmer sample.
-# =============================================================================
+# 8. Variety-level aggregation -------------------------------------------------
+# Collapse farmer-by-reference-sample distances to one distance per variety.
+# The median is the default, to prevent a single poor replicate from drawing in
+# farmer samples.
 
 aggregate_to_variety <- function(dist_matrix,
                                  label_map,
@@ -725,7 +540,7 @@ aggregate_to_variety <- function(dist_matrix,
     FUN.VALUE = numeric(nrow(dist_matrix))
   )
 
-  # vapply drops to a vector when the matrix has a single row.
+  # vapply returns a vector when there is only one row
   if (!is.matrix(out)) {
     out <- matrix(out, nrow = nrow(dist_matrix),
                   dimnames = list(rownames(dist_matrix), names(groups)))
@@ -736,7 +551,7 @@ aggregate_to_variety <- function(dist_matrix,
 }
 
 
-# --- How many reference samples back each label? ---------------------------
+# Number of reference samples behind each label
 label_replicate_counts <- function(label_map) {
   tab <- table(label_map$representative_label)
   data.frame(
@@ -747,28 +562,14 @@ label_replicate_counts <- function(label_map) {
 }
 
 
-# =============================================================================
-# SECTION 8: TWO-COMPONENT MIXTURE GEOMETRY
-# =============================================================================
-# Given only three distances - sample-to-best (d1), sample-to-second (d2), and
-# best-to-second (D) - the position of the sample projected onto the line
-# joining the two references is available in closed form:
-#
-#     x     = (d1^2 - d2^2 + D^2) / (2D)      distance from R1 along the axis
-#     share = x / D                           share attributable to R2
-#     h     = sqrt(d1^2 - x^2)                perpendicular offset from the axis
-#
-# share answers "how much of this sample looks like the runner-up variety" and
-# is directly readable as a mixing proportion. h answers "is a two-component
-# model appropriate at all" - a large offset means the sample is not a mixture
-# of THESE two references (three-way, or genuinely novel).
-#
-# This works for every metric including external pipelines, because it needs
-# only distances. It is approximate: Nei's D is log-transformed and therefore
-# not Euclidean, so treat share as an indication rather than a measurement. The
-# least-squares fit on allele fractions (Section 9) is the rigorous version
-# where count data is available.
-# =============================================================================
+# 9. Two-component mixture geometry --------------------------------------------
+# From three distances (sample to best, d1; sample to second, d2; best to
+# second, D), the sample's position along the line joining the two references:
+#   x     = (d1^2 - d2^2 + D^2) / (2D)
+#   share = x / D                 share attributable to the second variety
+#   h     = sqrt(d1^2 - x^2)      distance off the line
+# A large h means the sample is not a mix of these two references. The share
+# is approximate, since Nei's distance is not Euclidean.
 
 mixture_geometry <- function(d1, d2, D) {
 
@@ -787,26 +588,13 @@ mixture_geometry <- function(d1, d2, D) {
 }
 
 
-# =============================================================================
-# SECTION 9: LEAST-SQUARES TWO-COMPONENT UNMIXING (count data only)
-# =============================================================================
-# Model: p_sample ~ pi * p_R1 + (1 - pi) * p_R2, fitted over loci where the two
-# reference profiles genuinely differ. Closed-form least squares:
-#
-#     pi_hat = sum((p_s - p_R2)(p_R1 - p_R2)) / sum((p_R1 - p_R2)^2)
-#
-# Returns the fitted share of the SECOND component (1 - pi_hat) for consistency
-# with mixture_geometry(), the residual RMSE, and the dispersion of the observed
-# fractions around the fit.
-#
-# DISPERSION IS THE DISCRIMINATOR
-# -------------------------------
-# A uniform heterozygous population (an F1 hybrid) sits tightly at the fitted
-# value locus by locus. A physical bulk of two varieties adds plant-sampling
-# variance on top of read noise, so it is visibly overdispersed. This is the one
-# statistic that separates real internal heterogeneity from physical mixture -
-# and it requires genuine dosage information, so it is NA for numeric input.
-# =============================================================================
+# 10. Two-component unmixing (count data) --------------------------------------
+# Fits p_sample = pi * p_R1 + (1 - pi) * p_R2 by least squares over loci where
+# the two references differ:
+#   pi_hat = sum((p_s - p_R2)(p_R1 - p_R2)) / sum((p_R1 - p_R2)^2)
+# Returns the share of the second component, the RMSE and the dispersion around
+# the fit. An F1 hybrid sits tightly on the fit, while a physical mixture is
+# overdispersed, so dispersion helps tell the two apart. NA for numeric input.
 
 fit_two_component_mixture <- function(p_sample,
                                       p_ref1,
@@ -837,7 +625,7 @@ fit_two_component_mixture <- function(p_sample,
   resid  <- ps - fitted
 
   list(
-    share      = 1 - pi_hat,                       # share of the SECOND component
+    share      = 1 - pi_hat,                       # share of the second component
     rmse       = sqrt(mean(resid^2)),
     dispersion = stats::sd(resid),
     n_loci     = as.integer(n_use)
@@ -845,21 +633,10 @@ fit_two_component_mixture <- function(p_sample,
 }
 
 
-# =============================================================================
-# SECTION 10: SCALE STANDARDISATION ACROSS METRICS
-# =============================================================================
-# Nei, IBS, AF and any external metric have different units AND different noise
-# floors - the distance between two replicates of the same variety is not zero.
-# A raw ratio such as d2/d1 is scale-free under rescaling but NOT floor-free:
-# with floor f the ratio becomes (f + c)/(f + b), which compresses toward 1 as
-# f grows. AF has the largest floor, so AF ratios cluster near 1 regardless of
-# biology, and a single robustness threshold cannot serve all metrics.
-#
-# Match_Quality places the observed distance on a 0-1 scale anchored by the
-# panel's own statistics:
-#     1 = as close as a replicate of itself   (d0, from leave-one-out)
-#     0 = as far as a typical unrelated variety (d_between)
-# =============================================================================
+# 11. Match quality scale ------------------------------------------------------
+# Puts a distance from any metric on a common 0-1 scale:
+#   1 = as close as a replicate of the same variety (d0)
+#   0 = as far as a typical unrelated variety (d_between)
 
 standardise_match_quality <- function(distance, d0, d_between) {
 
@@ -872,21 +649,10 @@ standardise_match_quality <- function(distance, d0, d_between) {
 }
 
 
-# =============================================================================
-# SECTION 11: HARVESTING EXTERNAL REFERENCE-BY-REFERENCE MATRICES
-# =============================================================================
-# The new separation and mixture columns need a reference-versus-reference
-# distance in the SAME metric to supply the denominator D. For external
-# pipelines the pipeline cannot compute that itself.
-#
-# If the external long-format file already contains reference-vs-reference
-# pairs, they were previously read and then discarded by the farmer/reference
-# filter in script 03. This harvests them instead.
-#
-# ABSENCE IS NOT AN ERROR. When no reference block is present the external
-# pipeline behaves exactly as it does today: assignment, thresholds and tiers
-# all work, and only the geometry columns are NA.
-# =============================================================================
+# 12. External reference-by-reference distances --------------------------------
+# Reads reference-vs-reference pairs from an external distance file, if it has
+# them. These are needed for the separation and mixture columns of external
+# pipelines. Without them those columns are NA and everything else works.
 
 harvest_external_reference_matrix <- function(file_path,
                                              ref_sample_names) {
@@ -903,7 +669,7 @@ harvest_external_reference_matrix <- function(file_path,
   ref_pairs <- ext[ext$short_name_sample    %in% ref_sample_names &
                    ext$short_name_reference %in% ref_sample_names, , drop = FALSE]
 
-  # A handful of incidental self-pairs is not a reference block.
+  # A few stray self-pairs are not a reference block
   if (nrow(ref_pairs) < 3) return(NULL)
 
   present <- union(ref_pairs$short_name_sample, ref_pairs$short_name_reference)
@@ -919,7 +685,7 @@ harvest_external_reference_matrix <- function(file_path,
 
   D[cbind(i, j)] <- v
 
-  # Mirror wherever only one direction was supplied.
+  # Fill the other half where only one direction was given
   lower_missing <- is.na(D) & !is.na(t(D))
   D[lower_missing] <- t(D)[lower_missing]
   diag(D) <- 0
@@ -928,13 +694,9 @@ harvest_external_reference_matrix <- function(file_path,
 }
 
 
-# =============================================================================
-# SECTION 12: LABEL-LEVEL COLLAPSE OF A SQUARE REFERENCE MATRIX
-# =============================================================================
-# Produces the label x label distance matrix that supplies D for the separation
-# geometry. The median over cross-label sample pairs is used, to match the
-# aggregation applied to farmer scores.
-# =============================================================================
+# 13. Label-level reference matrices -------------------------------------------
+# Label x label distance matrix, using the median over sample pairs to match
+# the aggregation of farmer scores
 
 collapse_reference_matrix_to_labels <- function(ref_matrix, label_map) {
 
@@ -956,7 +718,7 @@ collapse_reference_matrix_to_labels <- function(ref_matrix, label_map) {
       block <- ref_matrix[groups[[a]], groups[[b]], drop = FALSE]
 
       vals <- if (a == b) {
-        # Within a label, use only the off-diagonal (true replicate pairs).
+        # Within a label, use only replicate pairs (off-diagonal)
         if (length(groups[[a]]) < 2) NA_real_ else block[lower.tri(block)]
       } else {
         as.numeric(block)

@@ -1,45 +1,34 @@
-# =============================================================================
-# SCRIPT: 01_Reference_Characterization.R
-# =============================================================================
-# Author: Bioinformatics Analyst
+# ==============================================================================
+# Title:       Reference characterization (step 1)
+# Author:      Davis Gimode
+# Description: This script cleans the reference panel, groups synonymous
+#              varieties and summarises how distinct each variety is.
 #
-# Description:
-# 1. Loads genotype data (DArT counts or numeric 0/1/2) and standardises it.
-# 2. Global QC with attrition tracking, PLUS per-sample QC (call rate, depth).
-# 3. Genetic distances for the reference panel via R/00_distance_functions.R.
-# 4. Curation: proposes synonym bins, scores each proposal on several
-#    independent lines of evidence, and writes a breeder-reviewable decision
-#    file. Interactive threshold sweeping is retained.
-# 5. Reference signatures with SHRUNK and NEIGHBOUR-CAPPED per-variety
-#    thresholds, plus a per-variety reference quality class.
-#
-# WHAT CHANGED IN THIS ITERATION
-# ------------------------------
-# - All distance formulae moved to 00_distance_functions.R (single definition).
-# - IBS now runs on UN-IMPUTED genotypes; the imputed matrix is still written
-#   for convenience but no distance uses it.
-# - Reference matrices for EVERY metric are saved (previously only Nei), because
-#   script 04 needs reference-to-reference distances for the separation geometry.
-# - upper_confidence_limit is no longer used raw as a threshold. See
-#   SECTION 6 for why a raw per-variety q90 is unsafe on an imperfect panel.
-# - Synonym proposals are now evidence-scored and written to a decision file.
-# =============================================================================
+# Workflow:
+#   1. Load libraries and data
+#   2. Quality control
+#   3. Reference distance matrices
+#   4. Synonym evidence
+#   5. Synonym proposals and decisions
+#   6. Reference signatures
+#   7. Plots
+#   8. Save outputs
+#   9. Run step 1
+# ==============================================================================
 
 
-# =============================================================================
-# SECTION 1: LIBRARIES & DATA PREPARATION
-# =============================================================================
+# 1. Load libraries and data ---------------------------------------------------
 
+# Attach the packages used in step 1
 install_and_load_packages <- function() {
   cat("--- Loading packages ---\n")
   load_packages(c("tidyverse", "snpReady", "RColorBrewer", "dendextend", "reshape2", "SNPRelate", "ggplot2"))
 }
 
 
-# --- Helper: Convert Numeric Scores to Synthetic Counts ---
+# Convert 0/1/2 or 0/2/1 calls into two-row counts with a depth of 2 per locus
 numeric_to_synthetic_counts <- function(geno_mat, format_type) {
 
-  # Initialize empty matrices with matching dimensions
   ref_mat <- matrix(
     0, nrow = nrow(geno_mat), ncol = ncol(geno_mat),
     dimnames = dimnames(geno_mat)
@@ -50,19 +39,19 @@ numeric_to_synthetic_counts <- function(geno_mat, format_type) {
   )
 
   if (format_type == "numeric_standard") {
-    # Logic: 0 = Ref/Ref, 1 = Het, 2 = Alt/Alt
+    # 0 = ref/ref, 1 = het, 2 = alt/alt
     ref_mat[geno_mat == 0] <- 2; alt_mat[geno_mat == 0] <- 0
     ref_mat[geno_mat == 1] <- 1; alt_mat[geno_mat == 1] <- 1
     ref_mat[geno_mat == 2] <- 0; alt_mat[geno_mat == 2] <- 2
 
   } else if (format_type == "numeric_dart") {
-    # Logic: 0 = Ref/Ref, 2 = Het, 1 = Alt/Alt
+    # 0 = ref/ref, 2 = het, 1 = alt/alt (DArT coding)
     ref_mat[geno_mat == 0] <- 2; alt_mat[geno_mat == 0] <- 0
     ref_mat[geno_mat == 2] <- 1; alt_mat[geno_mat == 2] <- 1
     ref_mat[geno_mat == 1] <- 0; alt_mat[geno_mat == 1] <- 2
   }
 
-  # Preserve NAs
+  # Missing calls stay missing
   ref_mat[is.na(geno_mat)] <- NA
   alt_mat[is.na(geno_mat)] <- NA
 
@@ -70,7 +59,7 @@ numeric_to_synthetic_counts <- function(geno_mat, format_type) {
 }
 
 
-# --- Helper: Load Data & Standardize ---
+# Read the metadata and genotype file and return ref and alt count matrices
 load_and_prepare_data <- function(metadata_file, input_file, format, rep_column = NULL) {
   cat("--- Step 1: Loading and Standardizing Data ---\n")
 
@@ -79,7 +68,7 @@ load_and_prepare_data <- function(metadata_file, input_file, format, rep_column 
 
   metadata <- read_csv_ids_as_character(metadata_file)
 
-  # Validate replicate column exists
+  # Check that the replicate grouping column exists
   if (!is.null(rep_column) && !(rep_column %in% colnames(metadata))) {
     stop(paste("ERROR: Column '", rep_column, "' specified in config for 'ref_names_with_reps' not found in metadata.", sep = ""))
   } else if (!is.null(rep_column)) {
@@ -88,7 +77,7 @@ load_and_prepare_data <- function(metadata_file, input_file, format, rep_column 
     stop("ERROR: No 'reference' column found, and 'ref_names_with_reps' not specified in config.")
   }
 
-  # Duplicate sample names silently explode every downstream join, so fail loudly.
+  # Duplicate sample names would break every later join, so stop here
   dup_names <- metadata$short_name[duplicated(metadata$short_name)]
   if (length(dup_names) > 0) {
     stop(paste0("ERROR: duplicated 'short_name' values in metadata: ",
@@ -135,19 +124,12 @@ load_and_prepare_data <- function(metadata_file, input_file, format, rep_column 
 }
 
 
-# =============================================================================
-# SECTION 2: QUALITY CONTROL
-# =============================================================================
+# 2. Quality control -----------------------------------------------------------
 
-# --- Genotype calling from allele fractions ---------------------------------
-# Explicit cutpoints replace round(p_alt * 2). R's round() uses banker's
-# rounding, so p_alt = 0.25 previously called hom-ref while p_alt = 0.75 called
-# hom-alt - an asymmetric heterozygote window. Cutpoints are symmetric and
-# self-documenting.
-#
-# geno_min_depth defaults to 0 (off) so existing behaviour is preserved. Raising
-# it makes low-coverage loci uncalled rather than confidently called, which the
-# pairwise-complete distances then handle correctly.
+# Call 0/1/2 genotypes from allele fractions. Fixed cut-points are used instead
+# of round(), which rounds 0.25 and 0.75 in opposite directions.
+# geno_min_depth = 0 (default) keeps all loci; a higher value sets low-depth
+# loci to uncalled.
 call_genotypes_from_counts <- function(ref_counts, alt_counts, geno_min_depth = 0) {
 
   depth <- locus_depth(ref_counts, alt_counts)
@@ -166,18 +148,9 @@ call_genotypes_from_counts <- function(ref_counts, alt_counts, geno_min_depth = 
 }
 
 
-# --- Sequential attrition: WHICH filter removed the markers -----------------
-# The before/after plot alone cannot answer "is this attrition safe", because
-# the answer depends entirely on which filter did the removing. If MAF dominates,
-# the markers were uninformative for this panel and heavy attrition is
-# unremarkable. If the call-rate filter dominates, the assay had coverage
-# problems and the retained set may be biased toward whichever material types
-# genotyped well.
-#
-# snpReady does its filtering internally, so the stages are recomputed here from
-# first principles on the same genotype matrix. That also gives a free check on
-# snpReady's own semantics: if the recomputed retained count disagrees with what
-# snpReady actually returned, the discrepancy is reported rather than hidden.
+# Record which filter removed how many markers, and what other settings would
+# have kept. The snpReady filters are recomputed step by step on the same
+# matrix, and any mismatch with snpReady's own count is reported.
 compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
                                  qc_call_rate, qc_maf, out_dir) {
 
@@ -188,8 +161,8 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
 
   sample_call_rate <- colMeans(!is.na(genotypes))
 
-  # Marker statistics are computed on the samples that SURVIVED the sweep,
-  # because that is the set snpReady applies the marker filters to.
+  # Marker statistics use the samples that passed the sample filter, as
+  # snpReady does
   surviving <- intersect(filtered_samples, colnames(genotypes))
   G <- genotypes[, surviving, drop = FALSE]
 
@@ -233,7 +206,7 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
 
   write.csv(waterfall, file.path(out_dir, "QC_Attrition_Steps.csv"), row.names = FALSE)
 
-  # --- Reconciliation against what snpReady actually returned --------------
+  # Compare with what snpReady returned
   n_actual <- length(filtered_snps)
   if (abs(n_actual - n_after_maf) > 0) {
     cat(paste0("      NOTE: recomputed retention (", n_after_maf,
@@ -254,8 +227,7 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
   }
   cat(paste0("      Dominant filter: ", dominant, ".\n"))
 
-  # --- Sensitivity: what would other settings retain? ---------------------
-  # Answers "what does raising the call rate actually cost me" without a re-run.
+  # Markers retained under other call rate and MAF settings
   cr_grid  <- sort(unique(c(0.50, 0.65, 0.70, 0.80, 0.85, 0.90, 0.95, qc_call_rate)))
   maf_grid <- sort(unique(c(0.00, 0.01, 0.02, 0.05, qc_maf)))
 
@@ -268,7 +240,7 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
 
   write.csv(sens, file.path(out_dir, "QC_Filter_Sensitivity.csv"), row.names = FALSE)
 
-  # --- Plot: stepped marker attrition (house style) -----------------------
+  # Plot: marker attrition by filter
   marker_steps <- waterfall %>%
     filter(Entity == "Markers") %>%
     mutate(Stage = factor(Stage, levels = Stage))
@@ -294,8 +266,7 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
 
   ggsave(file.path(out_dir, "Plot_QC_Attrition_Steps.pdf"), p_steps, width = 9, height = 6)
 
-  # --- Plot: sample call-rate distribution, kept vs dropped ---------------
-  # Shows at a glance whether the sample sweep is actually engaged.
+  # Plot: sample call rates, kept vs dropped
   samp_df <- data.frame(
     Sample_ID = names(sample_call_rate),
     Call_Rate = as.numeric(sample_call_rate),
@@ -320,12 +291,13 @@ compute_qc_attrition <- function(genotypes, filtered_samples, filtered_snps,
 }
 
 
+# Marker and sample QC with snpReady, plus per-sample QC flags
 run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_maf,
                          out_dir, data_format, geno_min_depth = 0,
                          qc_flag_cfg = list()) {
   cat("\n--- Step 2: Performing global QC ---\n")
 
-  # 1. Track initial dimensions
+  # Starting dimensions
   n_snps_before    <- nrow(ref_mat)
   n_samples_before <- ncol(ref_mat)
 
@@ -347,10 +319,8 @@ run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_ma
   filtered_samples <- rownames(geno_obj$M.clean)
   filtered_snps    <- colnames(geno_obj$M.clean)
 
-  # The UN-IMPUTED genotype matrix, on exactly the surviving dimensions.
-  # This is what every IBS calculation uses from now on. Imputation shrinks
-  # distances toward the panel mean, which biased IBS in the opposite direction
-  # to Nei and manufactured cross-pipeline disagreement.
+  # Un-imputed genotype matrix for the retained samples and markers. IBS uses
+  # this one, since imputation pulls every sample toward the panel mean.
   geno_all <- t(genotypes)
 
   missing_samples <- setdiff(filtered_samples, rownames(geno_all))
@@ -366,7 +336,7 @@ run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_ma
   cat(paste0("  - Un-imputed genotype matrix retained (",
              round(100 * mean(is.na(geno_uncalled)), 2), "% missing).\n"))
 
-  # 2. Track final dimensions & save metrics
+  # Final dimensions and QC metrics
   qc_metrics <- data.frame(
     Metric = c("Samples", "Markers"),
     Before_QC = c(n_samples_before, n_snps_before),
@@ -379,13 +349,13 @@ run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_ma
 
   write.csv(qc_metrics, file.path(out_dir, "QC_Metrics_Summary.csv"), row.names = FALSE)
 
-  # Which filter actually removed the markers, and what other settings would cost.
+  # Attrition by filter and sensitivity to settings
   compute_qc_attrition(
     genotypes, filtered_samples, filtered_snps,
     qc_call_rate, qc_maf, out_dir
   )
 
-  # 3. Generate Attrition Plot (styling unchanged)
+  # Plot: markers and samples before and after QC
   plot_data <- qc_metrics %>%
     pivot_longer(cols = c("Before_QC", "After_QC"), names_to = "Stage", values_to = "Count") %>%
     mutate(Stage = factor(Stage, levels = c("Before_QC", "After_QC")))
@@ -400,8 +370,7 @@ run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_ma
 
   ggsave(file.path(out_dir, "Plot_QC_Attrition.pdf"), p_qc, width = 8, height = 5)
 
-  # 4. Per-sample QC, for ALL surviving samples (references and farmer alike).
-  #    Written here so every later script can read one authoritative file.
+  # Per-sample QC for every retained sample, references and farmer samples
   sample_qc <- calc_sample_qc(
     ref_mat[filtered_snps, filtered_samples, drop = FALSE],
     alt_mat[filtered_snps, filtered_samples, drop = FALSE],
@@ -432,10 +401,9 @@ run_global_qc <- function(ref_mat, alt_mat, qc_call_rate, qc_sweep_sample, qc_ma
 }
 
 
-# =============================================================================
-# SECTION 3: REFERENCE DISTANCE MATRICES
-# =============================================================================
+# 3. Reference distance matrices -----------------------------------------------
 
+# Reference-by-reference distance matrix for every metric
 build_reference_matrices <- function(ref_counts, alt_counts, geno_uncalled,
                                      ref_names, out_dir, config, run_af) {
 
@@ -475,9 +443,7 @@ build_reference_matrices <- function(ref_counts, alt_counts, geno_uncalled,
     cat("    - Allele Fraction skipped (no read depth in this data format).\n")
   }
 
-  # --- External pipelines: harvest a reference block if one is supplied ------
-  # Absence is not an error. Without it, external pipelines keep working exactly
-  # as before and only the separation/mixture columns are NA.
+  # External pipelines: use reference-by-reference pairs if the file has them
   ext_pattern <- if (!is.null(config$external_pattern)) {
     config$external_pattern
   } else {
@@ -507,35 +473,19 @@ build_reference_matrices <- function(ref_counts, alt_counts, geno_uncalled,
 }
 
 
-# =============================================================================
-# SECTION 4: SYNONYM EVIDENCE
-# =============================================================================
-# Synonymy is treated as a HYPOTHESIS about a pair of named varieties, scored on
-# several independent lines of evidence. The pipeline proposes and quantifies its
-# own uncertainty; a breeder decides.
-#
-# The evidence, in rough order of how much weight it carries:
-#
-#  1. Separability AUC - probability that a random between-pair distance exceeds
-#     a random within-pair distance. 0.5 = indistinguishable, 1.0 = cleanly
-#     separated. Involves no distance threshold at all, and self-adjusts for
-#     impurity: a diffuse variety needs a larger between-distance to be called
-#     distinct.
-#  2. Interleaving - do the two names alternate among the dendrogram tips
-#     (synonym) or form two contiguous blocks (adjacent but distinct)?
-#  3. R - mean distance to the proposed representative divided by mean distance
-#     to the nearest OTHER group. Both are means in the same metric, so it is
-#     dimensionless and comparable across metrics. R -> 1 means the candidate
-#     synonym is as far away as a foreign variety.
-#  4. Marker-bootstrap support - separates "genuinely indistinguishable" from
-#     "indistinguishable because we have limited markers and missing data".
-#  5. Merge-height ratio and monophyly - the dendrogram-native form of (1).
-#  6. Name similarity - a PRIOR, never a decider. Reported separately so that
-#     "indistinguishable AND near-identical names" can be told apart from
-#     "indistinguishable with unrelated names" (possible mislabelling).
-# =============================================================================
+# 4. Synonym evidence ----------------------------------------------------------
+# Each possible synonym pair is scored on several lines of evidence and a
+# breeder makes the final call. In rough order of weight:
+#   1. Separability AUC: chance that a between-pair distance exceeds a
+#      within-pair distance (0.5 = indistinguishable, 1 = fully separated)
+#   2. Interleaving: whether the two names alternate in the dendrogram
+#   3. R: mean distance to the proposed representative / mean distance to the
+#      nearest other group (R near 1 = as far as a different variety)
+#   4. Marker bootstrap support for the nearest variety
+#   5. Merge height ratio and monophyly
+#   6. Name similarity, reported separately and never used to decide
 
-# --- Dendrogram helper: tip membership of every internal node ---------------
+# Tips under every internal node of the dendrogram
 build_node_tips <- function(hc) {
   n_nodes   <- nrow(hc$merge)
   node_tips <- vector("list", n_nodes)
@@ -554,9 +504,8 @@ build_node_tips <- function(hc) {
 }
 
 
-# --- Height of the most recent common ancestor of a set of tips -------------
-# hclust heights are non-decreasing, so the first node containing all the target
-# tips is the MRCA.
+# Height of the most recent common ancestor of a set of tips. hclust heights
+# never decrease, so the first node holding all the tips is the MRCA.
 mrca_info <- function(hc, node_tips, target_tips) {
 
   if (length(target_tips) < 2) {
@@ -576,10 +525,8 @@ mrca_info <- function(hc, node_tips, target_tips) {
 }
 
 
-# --- Interleaving of two varieties in the dendrogram tip order --------------
-# Take the subsequence of tips belonging to either variety and count label
-# blocks. Two blocks means two clean adjacent groups (distinct). Many blocks
-# means the two names alternate (synonym).
+# Number of label blocks when two varieties' tips are read in tree order.
+# Two blocks means two clean groups; many blocks means the names alternate.
 tip_interleaving <- function(tip_varieties, variety_a, variety_b) {
 
   idx <- which(tip_varieties %in% c(variety_a, variety_b))
@@ -595,11 +542,9 @@ tip_interleaving <- function(tip_varieties, variety_a, variety_b) {
 }
 
 
-# --- How many contiguous runs does one variety occupy? ----------------------
-# Used for the impurity flag, which is deliberately cut-height independent. Note
-# that a variety interleaved with a GENUINE synonym legitimately shows 2 runs,
-# which is why the impurity rule tests for more than two rather than more than
-# one.
+# Number of separate runs a variety occupies in the tip order. A variety
+# interleaved with a true synonym shows 2 runs, which is why the impurity rule
+# looks for more than two.
 tip_run_count <- function(tip_varieties, variety) {
   idx <- which(tip_varieties == variety)
   if (length(idx) == 0) return(NA_integer_)
@@ -607,11 +552,8 @@ tip_run_count <- function(tip_varieties, variety) {
 }
 
 
-# --- Bin-aware run count, for SPLIT proposals ------------------------------
-# A variety broken up only by members of its OWN bin is not fragmented - it is
-# interleaved with its synonyms, which is evidence FOR the merge, not evidence of
-# a contaminated accession. Those tips are therefore removed before counting, so
-# only interruptions by unrelated material raise a split proposal.
+# Run count for split proposals, ignoring tips from the variety's own bin, so
+# interleaving with its synonyms is not mistaken for fragmentation
 tip_run_count_excluding_bin <- function(tip_varieties, tip_bins, variety, bin) {
 
   keep <- (tip_varieties == variety) | (is.na(tip_bins) | tip_bins != bin)
@@ -623,7 +565,7 @@ tip_run_count_excluding_bin <- function(tip_varieties, tip_bins, variety, bin) {
 }
 
 
-# --- Separability AUC via the Mann-Whitney statistic ------------------------
+# Separability AUC (Mann-Whitney)
 separability_auc <- function(within_vals, between_vals) {
 
   within_vals  <- within_vals[!is.na(within_vals)]
@@ -644,7 +586,7 @@ separability_auc <- function(within_vals, between_vals) {
 }
 
 
-# --- Normalised name similarity (a prior only) -----------------------------
+# Similarity of two names after normalising case and punctuation
 name_similarity <- function(a, b) {
   norm <- function(x) tolower(gsub("[^a-z0-9]", "", tolower(x)))
   a2 <- norm(a); b2 <- norm(b)
@@ -653,15 +595,10 @@ name_similarity <- function(a, b) {
 }
 
 
-# --- Marker-bootstrap stability of the nearest variety ---------------------
-# For each replicate the markers are resampled with replacement, Nei is
-# recomputed, and the nearest OTHER variety is recorded for each variety. The
-# support for a candidate pair is the fraction of replicates in which the
-# proposed representative remains the nearest variety.
-#
-# Deliberately computed at VARIETY level, not at cut-height level, so it is
-# independent of the synonym threshold and needs computing only once even when
-# the interactive loop sweeps the height.
+# Bootstrap support for each variety's nearest neighbour. Markers are resampled,
+# Nei is recomputed, and support is the share of replicates in which the same
+# neighbour stays nearest. Computed per variety, so it does not depend on the
+# cut height and runs only once.
 bootstrap_nearest_variety_support <- function(ref_counts, alt_counts,
                                              sample_variety, n_boot,
                                              min_overlap_frac, seed = 42) {
@@ -694,7 +631,7 @@ bootstrap_nearest_variety_support <- function(ref_counts, alt_counts,
       verbose          = FALSE
     )
 
-    # Collapse to variety x variety, then find each variety's nearest other.
+    # Collapse to variety x variety and find each variety's nearest neighbour
     v_mat <- aggregate_to_variety(d_boot, label_map, fun = "median")
     v_mat <- aggregate_to_variety(t(v_mat), label_map, fun = "median")
 
@@ -714,9 +651,8 @@ bootstrap_nearest_variety_support <- function(ref_counts, alt_counts,
 }
 
 
-# --- Per-variety internal coherence ---------------------------------------
-# A synonymy claim between two internally incoherent sets is uninterpretable, so
-# such varieties are gated out of the merge proposals and flagged for review.
+# Internal consistency of each variety. Inconsistent varieties are kept out of
+# merge proposals and flagged for review.
 score_variety_purity <- function(melted_within, tip_varieties, cfg) {
 
   multiple <- if (!is.null(cfg$impurity_multiple)) cfg$impurity_multiple else 2.0
@@ -742,11 +678,9 @@ score_variety_purity <- function(melted_within, tip_varieties, cfg) {
 }
 
 
-# =============================================================================
-# SECTION 5: SYNONYM PROPOSALS, VERDICTS AND THE DECISION FILE
-# =============================================================================
+# 5. Synonym proposals and decisions -------------------------------------------
 
-# --- Turn a cut height into a proposal ------------------------------------
+# Turn a cut height into a set of proposed bins
 propose_bins_at_height <- function(hc, meta, height) {
 
   clusters <- cutree(hc, h = height)
@@ -758,7 +692,7 @@ propose_bins_at_height <- function(hc, meta, height) {
   ) %>%
     left_join(select(meta, short_name, reference), by = "short_name")
 
-  # The representative of a bin is the modal reference name within it.
+  # A bin is represented by its most common reference name
   representative_labels <- cluster_map %>%
     group_by(cluster_id) %>%
     summarise(representative_label = names(which.max(table(reference))), .groups = "drop")
@@ -783,7 +717,7 @@ propose_bins_at_height <- function(hc, meta, height) {
 }
 
 
-# --- Score every proposed merge, and look for splits ----------------------
+# Score every proposed merge and look for possible splits
 build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
                                      tip_varieties, purity, boot_support,
                                      other_matrices, cfg) {
@@ -792,7 +726,7 @@ build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
 
   samples_of <- split(meta$short_name, meta$reference)
 
-  # Pre-melt the reference matrix once.
+  # Melt the reference matrix once
   melted <- reshape2::melt(as.matrix(nei_dist),
                            varnames = c("s1", "s2"), value.name = "distance") %>%
     mutate(s1 = as.character(s1), s2 = as.character(s2)) %>%
@@ -808,8 +742,8 @@ build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
                     (melted$v1 == b & melted$v2 == a)]
   }
 
-  # Distance from each variety to its nearest OTHER variety (variety level, so
-  # it is independent of the current bin proposal).
+  # Distance from each variety to its nearest neighbour (variety level, so it
+  # does not depend on the current proposal)
   label_map_variety <- data.frame(
     short_name           = meta$short_name,
     representative_label = meta$reference,
@@ -852,8 +786,7 @@ build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
       between_vals = between_of(syn, rep)
     )
 
-    # The same R statistic under every available metric, for cross-metric
-    # agreement. Nei is the primary because curation clusters on it.
+    # R under every available metric; Nei is primary because curation uses it
     r_by_metric <- list(Nei = if (is.finite(nn) && nn > 0) d_to_rep / nn else NA_real_)
 
     for (m_name in setdiff(names(other_matrices), "Nei")) {
@@ -916,14 +849,11 @@ build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
 
   candidates <- if (length(rows) > 0) bind_rows(rows) else NULL
 
-  # --- Split proposals ----------------------------------------------------
-  # A named variety whose samples form several separated runs in the tree may be
-  # a contaminated or mixed accession. On an imperfect panel this is at least as
-  # valuable as merge detection.
+  # Split proposals: a variety whose samples sit in several separated runs may
+  # be a contaminated or mixed accession
   min_n_split <- if (!is.null(cfg$min_samples_for_split)) cfg$min_samples_for_split else 4
 
-  # Bin membership per dendrogram tip, so interleaving with a variety's own
-  # synonyms does not masquerade as fragmentation.
+  # Bin of each tip, so interleaving with the variety's own synonyms is ignored
   tip_bins <- proposal$lookup$representative_label[
     match(tip_varieties, proposal$lookup$reference_variety)
   ]
@@ -976,9 +906,8 @@ build_synonym_candidates <- function(proposal, nei_dist, meta, hc, node_tips,
 }
 
 
-# --- Verdict rules -------------------------------------------------------
-# Order matters. The sample-size gate comes first because no amount of other
-# evidence can rescue a claim resting on one or two samples.
+# Verdict for each candidate. The sample-size gate comes first, since a claim
+# resting on one or two samples cannot be rescued by other evidence.
 assign_verdicts <- function(candidates, cfg) {
 
   if (is.null(candidates) || nrow(candidates) == 0) return(candidates)
@@ -1002,9 +931,8 @@ assign_verdicts <- function(candidates, cfg) {
     both_impure <- isTRUE(r$synonym_is_impure) && isTRUE(r$representative_is_impure)
     interleaved <- !is.na(r$interleaving_score) && r$interleaving_score >= il_strong
 
-    # Two incoherent sets that interleave are not "the same variety" - they are
-    # a pool that cannot be resolved. Collapsing is practical, but the bin must
-    # be labelled as a complex rather than as a named variety.
+    # Two inconsistent sets that interleave cannot be resolved, so the bin is
+    # labelled as a complex rather than a named variety
     if (both_impure && interleaved) return("UNRESOLVABLE COMPLEX - collapse as a complex")
 
     if (isTRUE(r$synonym_is_impure) || isTRUE(r$representative_is_impure)) {
@@ -1050,9 +978,8 @@ assign_verdicts <- function(candidates, cfg) {
 }
 
 
-# --- Apply a breeder decision file ---------------------------------------
-# Decisions override the cut-height proposal. MERGE and KEEP are honoured;
-# transitive merges (A -> B, B -> C) are resolved to a fixed point.
+# Apply the breeder decision file. MERGE and KEEP override the cut-height
+# proposal, and chains (A -> B, B -> C) are followed to the end.
 apply_synonym_decisions <- function(proposal, decision_file) {
 
   lookup <- proposal$lookup
@@ -1088,7 +1015,7 @@ apply_synonym_decisions <- function(proposal, decision_file) {
     }
   }
 
-  # Resolve chains, with a hard iteration cap as a cycle guard.
+  # Follow merge chains, with a limit to guard against cycles
   for (iteration in seq_len(20)) {
     moved <- FALSE
     for (v in names(target)) {
@@ -1112,9 +1039,7 @@ apply_synonym_decisions <- function(proposal, decision_file) {
 }
 
 
-# --- Rebuild the bin bookkeeping from a final lookup ---------------------
-# Downstream code expects cluster_map / representative_labels alongside the
-# lookup, so they are regenerated from whichever lookup ends up being used.
+# Rebuild cluster_map and representative_labels from the final lookup
 finalise_curation <- function(proposal, final_lookup, hc, height) {
 
   cluster_map <- proposal$cluster_map %>%
@@ -1125,7 +1050,7 @@ finalise_curation <- function(proposal, final_lookup, hc, height) {
     ) %>%
     mutate(representative_label = coalesce(representative_label, reference))
 
-  # Bin identity is now the representative label, not the cutree cluster id.
+  # Bins are identified by their representative label
   bin_ids <- setNames(seq_along(unique(cluster_map$representative_label)),
                       unique(cluster_map$representative_label))
   cluster_map$cluster_id <- as.integer(bin_ids[cluster_map$representative_label])
@@ -1144,13 +1069,8 @@ finalise_curation <- function(proposal, final_lookup, hc, height) {
 }
 
 
-# --- Interactive curation (RETAINED) -------------------------------------
-# The readline sweep over cut heights is preserved: on messy panels there is no
-# substitute for looking. It now prints the verdict summary at each height so
-# the decision is informed rather than purely visual.
-#
-# In a non-interactive session readline() returns "" immediately, which in the
-# previous version produced an infinite loop. That is now guarded.
+# Interactive sweep over cut heights (readline), printing the verdict summary
+# at each height. Returns straight away in a non-interactive session.
 find_synonyms_interactively <- function(nei_dist, meta, thresh, evidence_fn) {
 
   cat("\n--- Step 4: Interactive Curation ---\n")
@@ -1205,41 +1125,17 @@ find_synonyms_interactively <- function(nei_dist, meta, thresh, evidence_fn) {
 }
 
 
-# =============================================================================
-# SECTION 6: REFERENCE SIGNATURES
-# =============================================================================
-# WHY THE RAW PER-VARIETY q90 IS NOT USED AS A THRESHOLD
-# ------------------------------------------------------
-# A variety with n replicates has n(n-1)/2 within-pairs. With R's default
-# quantile type the 0.9 quantile of 1 pair IS that pair, of 3 pairs is 80% of
-# the way to the maximum, and of 6 pairs about 90% of the way. For the common
-# 2-3 replicate case the "upper confidence limit" is therefore the WORST
-# observed replicate pair, and its meaning changes with n - so limits are not
-# comparable across varieties. Pairs are also non-independent (effective n is
-# the number of samples, not pairs).
-#
-# Worse, an impure reference has large within-variety distances, hence a large
-# limit, hence a permissive threshold - so the least trustworthy references
-# would attract the most farmer samples. On the maize panel 10 of 62 varieties
-# had a limit exceeding the distance to their own nearest neighbour.
-#
-# Three corrections, in order of importance:
-#   1. NEIGHBOUR CAP.  threshold <= alpha * min distance to the nearest other
-#      bin. A threshold must never reach more than partway into the neighbour's
-#      territory. This makes the failure mode impossible by construction.
-#   2. SHRINKAGE.  w = n / (n + k) toward a global value, so a 2-replicate
-#      variety mostly borrows the global and a 20-replicate variety mostly uses
-#      its own.
-#   3. TWO-STAGE GLOBAL.  the global value is the median ACROSS varieties of
-#      their per-variety statistic, not a quantile of pooled pairs. Pooling
-#      pairs let a handful of high-replicate varieties dominate: on the maize
-#      panel 6 varieties supplied 54% of the pooled distribution while the 7
-#      varieties that actually needed the fallback supplied 0.08% of it.
-#
-# UCL_source records which rule bound each threshold, so a well-calibrated
-# variety is distinguishable from a borrowed guess.
-# =============================================================================
+# 6. Reference signatures ------------------------------------------------------
+# Per-bin thresholds and quality classes. The raw within-variety q90 is not
+# used directly: with 2-3 replicates it is just the worst replicate pair, and
+# an impure reference would get the loosest threshold. Instead:
+#   1. Neighbour cap: threshold <= alpha x distance to the nearest other bin
+#   2. Shrinkage toward a global value, with weight n / (n + k)
+#   3. The global value is the median across varieties of each variety's own
+#      statistic, so varieties with many replicates do not dominate it
+# UCL_source records which rule set each threshold.
 
+# Per-bin thresholds, separation from the nearest bin and quality class
 generate_reference_signatures <- function(matrices, curation, meta, config, out_dir) {
 
   cat("\n--- Step 5: Generating Reference Signatures ---\n")
@@ -1291,7 +1187,7 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
       rename(reference2 = reference, rep_label2 = representative_label, cluster_id2 = cluster_id) %>%
       filter(!is.na(reference1), !is.na(reference2))
 
-    # --- Within-VARIETY statistics ---------------------------------------
+    # Within-variety statistics
     within_variety <- melted %>%
       filter(reference1 == reference2) %>%
       group_by(reference_variety = reference1) %>%
@@ -1302,10 +1198,8 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
         .groups = "drop"
       )
 
-    # --- Within-LABEL statistics -----------------------------------------
-    # Classification assigns a representative LABEL, so the spread that matters
-    # for a threshold is the spread within the label (which legitimately
-    # includes synonym-to-synonym distances), not within a single variety name.
+    # Within-label statistics. Thresholds apply to labels, so synonym pairs
+    # count as within-label distances.
     within_label <- melted %>%
       filter(rep_label1 == rep_label2) %>%
       group_by(representative_label = rep_label1) %>%
@@ -1316,8 +1210,8 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
         .groups = "drop"
       )
 
-    # Two-stage global: one value per label first, then the median across
-    # labels that have enough replicates to speak for themselves.
+    # Global value: one value per label, then the median across labels with
+    # enough replicates
     eligible <- within_label %>%
       left_join(label_counts, by = "representative_label") %>%
       filter(!is.na(N_Reference_Samples_In_Label),
@@ -1334,15 +1228,13 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
     cat(paste0("      global fallback (two-stage) = ",
                ifelse(is.na(global_fallback), "NA", round(global_fallback, 4)), "\n"))
 
-    # --- Distance to the bin representative ------------------------------
+    # Distance to the bin representative
     dist_to_rep <- melted %>%
       filter(cluster_id1 == cluster_id2) %>%
       filter(reference1 != reference2) %>%
       filter(reference1 == rep_label1 | reference2 == rep_label2) %>%
-      # as.character() matters: when every proposed merge has been refused by the
-      # breeder this frame is EMPTY, and ifelse() on zero-length input returns
-      # logical(0). The join below would then fail on a character/logical type
-      # mismatch rather than simply finding nothing to join.
+      # as.character() is needed for the case where every merge was refused and
+      # the frame is empty; otherwise the join fails on a type mismatch
       mutate(synonym_variety = as.character(
         ifelse(reference1 == rep_label1, reference2, reference1))) %>%
       group_by(reference_variety = synonym_variety) %>%
@@ -1353,11 +1245,8 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
         .groups = "drop"
       )
 
-    # --- Between-bin distances -------------------------------------------
-    # The group-pair key is built symmetrically. Previously the pair (A,B) was
-    # split across rows (A,B) and (B,A) depending on which SAMPLE NAME sorted
-    # first, so each mean covered an arbitrary, naming-dependent subset of the
-    # relevant pairs - and a bin could be missing from the result entirely.
+    # Between-bin distances, with the pair key built the same way round for
+    # (A, B) and (B, A)
     between_bins <- melted %>%
       filter(rep_label1 != rep_label2) %>%
       mutate(
@@ -1372,15 +1261,14 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
         .groups = "drop"
       )
 
-    # Expand to both directions so every bin appears as a focal bin.
+    # Both directions, so every bin appears as the focal bin
     between_long <- bind_rows(
       between_bins %>% rename(focal = bin_a, other = bin_b),
       between_bins %>% rename(focal = bin_b, other = bin_a)
     )
 
-    # A panel collapsed to a single bin leaves no between-bin pairs at all, so
-    # every min() would be over an empty set. Inf is mapped back to NA, which the
-    # threshold logic already treats as "no cap available".
+    # A panel with a single bin has no between-bin pairs; Inf becomes NA, which
+    # the threshold logic treats as "no cap"
     safe_min <- function(x) {
       x <- x[is.finite(x)]
       if (length(x) == 0) NA_real_ else min(x)
@@ -1389,8 +1277,7 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
     nearest_neighbours <- between_long %>%
       group_by(representative_label = focal) %>%
       summarise(
-        # min drives the safety cap: confusion is created by the CLOSEST pair,
-        # not by the average separation.
+        # The closest pair sets the cap, since that is where confusion happens
         min_dist_to_nearest_group    = safe_min(pair_min),
         median_dist_to_nearest_group = safe_min(pair_median),
         mean_score_to_nearest_neighbor_group = safe_min(pair_mean),
@@ -1399,7 +1286,7 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
         .groups = "drop"
       )
 
-    # --- Assemble ---------------------------------------------------------
+    # Assemble the signature table
     sig <- final_lookup_table %>%
       left_join(sample_counts, by = "reference_variety") %>%
       left_join(label_counts,  by = "representative_label") %>%
@@ -1409,8 +1296,8 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
       left_join(dist_to_rep,    by = "reference_variety") %>%
       left_join(nearest_neighbours, by = "representative_label") %>%
       mutate(
-        # Retained under its original name so nothing downstream breaks; it is
-        # the RAW within-variety q90 and is no longer used as a threshold.
+        # Raw within-variety q90, kept under its original name. Not used as a
+        # threshold.
         upper_confidence_limit = coalesce(within_variety_q90, global_fallback),
 
         mean_dist_to_representative = ifelse(
@@ -1422,15 +1309,12 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
 
         N_Reps = coalesce(N_Reference_Samples_In_Label, N_Samples, 0L),
 
-        # 1. base statistic, at LABEL level
+        # 1. Spread within the label
         base_spread = coalesce(within_label_q90, global_fallback),
 
-        # 2. shrink toward the global according to replicate support
-        #
-        # NOTE: a plain if/else, NOT ifelse(). global_fallback is a length-1
-        # scalar, and ifelse() returns a result the length of its CONDITION - so
-        # ifelse(is.na(global_fallback), ...) would silently collapse this whole
-        # column to one recycled value, giving every bin an identical threshold.
+        # 2. Shrink toward the global value according to replicate count.
+        # if/else rather than ifelse(), since ifelse() would recycle the single
+        # global value across the whole column.
         shrink_weight = N_Reps / (N_Reps + k_shrink),
         shrunk_spread = if (is.na(global_fallback)) {
           base_spread
@@ -1438,7 +1322,7 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
           shrink_weight * base_spread + (1 - shrink_weight) * global_fallback
         },
 
-        # 3. never reach more than alpha of the way to the nearest other bin
+        # 3. Cap at alpha x distance to the nearest other bin
         cap_value = alpha_cap * min_dist_to_nearest_group,
         threshold_variety = pmin(shrunk_spread, cap_value, na.rm = TRUE),
 
@@ -1472,7 +1356,7 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
                " thresholds bound by the neighbour cap; ",
                n_unres, " varieties classed Unresolvable.\n"))
 
-    # --- Existing diagnostic distribution plot (styling unchanged) -------
+    # Within vs between distribution plot
     melted_diag <- melted %>%
       mutate(
         comparison_type = case_when(
@@ -1502,11 +1386,9 @@ generate_reference_signatures <- function(matrices, curation, meta, config, out_
 }
 
 
-# =============================================================================
-# SECTION 7: VISUALISATION
-# =============================================================================
+# 7. Plots ---------------------------------------------------------------------
 
-# --- Existing dendrogram (appearance deliberately unchanged) ---------------
+# Reference dendrogram with the synonym cut height
 create_final_visualizations <- function(hc, res, meta, thresh, out) {
 
   dend_all <- as.dendrogram(hc)
@@ -1534,10 +1416,7 @@ create_final_visualizations <- function(hc, res, meta, thresh, out) {
 }
 
 
-# --- New panel-quality diagnostics ---------------------------------------
-# With references like these, no single number survives contact with the panel.
-# These plots are the mechanism by which an analyst decides which varieties the
-# pipeline is allowed to be confident about.
+# Panel quality plots: which references can support a confident call
 create_panel_quality_plots <- function(signatures, diagnostics, out_dir) {
 
   cat("\n  - Reference panel quality plots...\n")
@@ -1558,7 +1437,7 @@ create_panel_quality_plots <- function(signatures, diagnostics, out_dir) {
 
     if (nrow(sig) < 2) next
 
-    # A. Which references can carry a confident call?
+    # A. Within-bin spread vs distance to the nearest other bin
     lim <- max(c(sig$base_spread, sig$min_dist_to_nearest_group), na.rm = TRUE) * 1.05
 
     p_panel <- ggplot(sig, aes(x = base_spread, y = min_dist_to_nearest_group)) +
@@ -1580,7 +1459,7 @@ create_panel_quality_plots <- function(signatures, diagnostics, out_dir) {
     ggsave(file.path(out_dir, paste0("Plot_Panel_Quality_", p_name, ".pdf")),
            p_panel, width = 9, height = 7)
 
-    # B. Per-variety within spread, against the global fallback
+    # B. Within-variety spread against the global fallback
     melted <- diagnostics[[p_name]]
     if (!is.null(melted)) {
 
@@ -1619,7 +1498,7 @@ create_panel_quality_plots <- function(signatures, diagnostics, out_dir) {
 }
 
 
-# --- Separability heatmap over bins --------------------------------------
+# Heatmap of separation between bins
 create_separability_heatmap <- function(label_matrices, signatures, out_dir) {
 
   for (p_name in names(label_matrices)) {
@@ -1661,17 +1540,15 @@ create_separability_heatmap <- function(label_matrices, signatures, out_dir) {
 }
 
 
-# =============================================================================
-# SECTION 8: SAVING OUTPUTS
-# =============================================================================
+# 8. Save outputs --------------------------------------------------------------
 
+# Write the filtered data, matrices and lookup tables used by later steps
 save_all_outputs <- function(qc_data, ref_mat, alt_mat, matrices, label_matrices,
                              cur, sigs, diversity_ref, out, run_af, config) {
 
   cat("\n--- Step 6: Saving Outputs ---\n")
 
-  # Imputed matrix retained for convenience (PCA, external tooling). No distance
-  # in this pipeline uses it any more.
+  # Imputed matrix, kept for PCA and other tools. No distance uses it.
   write.csv(qc_data$geno_obj$M.clean,
             file.path(out, "filtered_imputed_genotypes.csv"), row.names = TRUE)
 
@@ -1688,9 +1565,8 @@ save_all_outputs <- function(qc_data, ref_mat, alt_mat, matrices, label_matrices
 
   write.csv(cbind(filtered_raw, tmp), file.path(out, "filtered_raw_counts.csv"), row.names = FALSE)
 
-  # Reference matrices for EVERY metric. Script 02 loads these instead of
-  # recomputing (which guarantees identical scales) and script 04 needs the
-  # label-level versions for the separation geometry.
+  # Reference matrices for every metric. Step 2 reads these instead of
+  # recomputing, and step 4 uses the label-level versions.
   for (p_name in names(matrices)) {
     write.csv(as.matrix(matrices[[p_name]]),
               file.path(out, paste0("Reference_Matrix_", p_name, ".csv")))
@@ -1701,7 +1577,7 @@ save_all_outputs <- function(qc_data, ref_mat, alt_mat, matrices, label_matrices
               file.path(out, paste0("Reference_Label_Matrix_", p_name, ".csv")))
   }
 
-  # Kept at its historical filename for backwards compatibility.
+  # Older filename, kept so existing scripts still find it
   if (!is.null(matrices$Nei)) {
     write.csv(as.matrix(matrices$Nei),
               file.path(out, "Reference_Nei_Distance_Matrix.csv"))
@@ -1725,10 +1601,9 @@ save_all_outputs <- function(qc_data, ref_mat, alt_mat, matrices, label_matrices
 }
 
 
-# =============================================================================
-# SECTION 9: MAIN EXECUTION WRAPPER
-# =============================================================================
+# 9. Run step 1 ----------------------------------------------------------------
 
+# Run step 1 from a config list
 run_reference_characterization <- function(config) {
 
   cat("========================================================\n")
@@ -1743,7 +1618,7 @@ run_reference_characterization <- function(config) {
   ccfg <- config$curation %||% list()
   dcfg <- config$distance %||% list()
 
-  # --- Load & QC ---------------------------------------------------------
+  # Load and QC
   data_pkg <- load_and_prepare_data(
     config$metadata_file,
     config$input_file,
@@ -1777,7 +1652,7 @@ run_reference_characterization <- function(config) {
   ref_only_ref <- data_pkg$ref_counts[qc_data$filtered_snps, meta_all$short_name]
   ref_only_alt <- data_pkg$alt_counts[qc_data$filtered_snps, meta_all$short_name]
 
-  # --- Distances ---------------------------------------------------------
+  # Distances
   all_matrices <- build_reference_matrices(
     ref_only_ref, ref_only_alt,
     qc_data$geno_uncalled,
@@ -1787,8 +1662,8 @@ run_reference_characterization <- function(config) {
 
   nei_dist <- all_matrices$Nei
 
-  # --- Evidence that does not depend on the cut height -------------------
-  # Pairs blanked by the overlap floor are NA, which hclust() cannot accept.
+  # Evidence that does not depend on the cut height. NA pairs are handled by
+  # as_hclust_safe_dist(), since hclust() cannot take NA.
   hc_full   <- hclust(as_hclust_safe_dist(nei_dist, "reference Nei matrix"),
                       method = "complete")
   node_tips <- build_node_tips(hc_full)
@@ -1814,7 +1689,7 @@ run_reference_characterization <- function(config) {
     min_overlap_frac = dcfg$min_pair_overlap %||% 0.3
   )
 
-  # Closure so the interactive loop can re-score at any cut height.
+  # Re-scores the candidates at any cut height (used by the interactive sweep)
   evidence_fn <- function(proposal, hc, height) {
     assign_verdicts(
       build_synonym_candidates(
@@ -1825,7 +1700,7 @@ run_reference_characterization <- function(config) {
     )
   }
 
-  # --- Curation ----------------------------------------------------------
+  # Curation
   decision_file <- ccfg$decision_file %||% file.path("data", "Synonym_Decisions.csv")
   use_interactive <- isTRUE(ccfg$interactive_curation) && interactive()
 
@@ -1862,7 +1737,7 @@ run_reference_characterization <- function(config) {
 
   cur_res <- finalise_curation(proposal, applied$lookup, hc, height)
 
-  # --- Label-level reference matrices (needed by script 04) -------------
+  # Label-level reference matrices for step 4
   label_map <- cur_res$cluster_map %>% select(short_name, representative_label)
 
   label_matrices <- lapply(all_matrices, function(m) {
@@ -1870,16 +1745,14 @@ run_reference_characterization <- function(config) {
   })
   names(label_matrices) <- names(all_matrices)
 
-  # --- Signatures -------------------------------------------------------
+  # Signatures
   sig_out <- generate_reference_signatures(
     all_matrices, cur_res, meta_all, config, output_dir
   )
 
-  # --- Reference diversity, the yardstick for farmer diversity ----------
-  # Absolute diversity is close to uninterpretable across maize material types
-  # (inbred ~ 0, F1 moderate and concentrated, OPV high and diffuse). What is
-  # interpretable is a farmer sample's EXCESS over the variety it was assigned
-  # to, which needs this table.
+  # Reference diversity. Absolute diversity differs widely between inbreds,
+  # hybrids and OPVs, so farmer samples are judged by their excess over the
+  # variety they are assigned to.
   div_min_depth <- (config$diversity %||% list())$min_depth %||% 2
 
   diversity_all <- calc_within_sample_diversity(
@@ -1904,14 +1777,14 @@ run_reference_characterization <- function(config) {
   write.csv(diversity_all,
             file.path(output_dir, "Reference_Sample_Diversity.csv"), row.names = FALSE)
 
-  # --- Visualisation ----------------------------------------------------
+  # Plots
   create_final_visualizations(
     cur_res$hclust_object, cur_res, meta_all, cur_res$final_threshold, output_dir
   )
   create_panel_quality_plots(sig_out$signatures, sig_out$diagnostics, output_dir)
   create_separability_heatmap(label_matrices, sig_out$signatures, output_dir)
 
-  # --- Save -------------------------------------------------------------
+  # Save
   save_all_outputs(
     qc_data, data_pkg$ref_counts, data_pkg$alt_counts,
     all_matrices, label_matrices,
@@ -1923,9 +1796,7 @@ run_reference_characterization <- function(config) {
 }
 
 
-# =============================================================================
-# INTERACTIVE TESTING / DEBUGGING
-# =============================================================================
+# Manual run -------------------------------------------------------------------
 if (FALSE) {
   if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
