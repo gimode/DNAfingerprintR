@@ -144,12 +144,9 @@ check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
 
   for (p in problems) cat(paste0("  - FAIL: ", p, "\n"))
 
-  cat("\n  The usual cause is a hand-edited Reference_Set_Lookup_Table.csv.\n")
-  cat("  That file is a DERIVED output and is rewritten by every non-cached step 1 run,\n")
-  cat("  so edits are lost unpredictably. Put curation decisions in\n")
-  cat("  data/Synonym_Decisions.csv instead (columns: candidate_synonym,\n")
-  cat("  proposed_representative, Breeder_Decision) and re-run step 1 with\n")
-  cat("  force_recalculate: true.\n")
+  cat("\n  The usual cause is a hand-edited Reference_Set_Lookup_Table.csv, which step 1\n")
+  cat("  rewrites. Put curation decisions in the decision file (curation: decision_file)\n")
+  cat("  and re-run step 1 with force_recalculate: true.\n")
 
   if (!allow_orphans) {
     stop("Integrity check failed; refusing to write a handover file. ",

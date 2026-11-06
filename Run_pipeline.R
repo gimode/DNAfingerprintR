@@ -55,7 +55,7 @@ if (!force_run && file.exists(stamp_path)) {
     message("\n>>> [CACHE INVALIDATED] Existing outputs were produced by pipeline version '",
             ifelse(is.na(cached_version), "unknown", cached_version),
             "'; this is version '", PIPELINE_VERSION, "'.")
-    message(">>> Recalculating from Step 1 so that all scales are consistent.\n")
+    message(">>> Recalculating from step 1.\n")
     force_run <- TRUE
   }
 }
@@ -131,63 +131,30 @@ if (run_mode %in% c("full", "assignment_only")) {
   if (build_support) {
     support <- try(run_threshold_decision_support(config), silent = FALSE)
     if (inherits(support, "try-error")) {
-      message("\n>>> [WARNING] Threshold decision support failed. The Step 2")
-      message(">>>           candidates in Threshold_Decision_Sheet.csv are")
-      message(">>>           unaffected and can still be used.\n")
+      message("\n>>> [WARNING] Threshold decision support failed. The step 2")
+      message(">>> candidates in Threshold_Decision_Sheet.csv can still be used.\n")
     }
   }
 
   if (!gate$ok) {
 
+    needed <- if (length(gate$missing) > 0) gate$missing else active_pipelines
+
     message("\n========================================================")
-    message("PIPELINE PAUSED: THRESHOLD REVIEW REQUIRED")
+    message("PIPELINE PAUSED: thresholds needed for ", paste(needed, collapse = ", "))
+    message("========================================================")
+    message("1. Review Threshold_Decision_Table.csv and Plot_Threshold_Decision.pdf")
+    message("   in 03_Score_Calculation_Output/")
+    message("2. Enter a value for each pipeline under 'thresholds:' in config.yml")
+    message("   (a number, or median / permissive / calibrated / per_variety)")
+    message("3. Run Run_pipeline.R again to finish")
     message("========================================================")
 
-    if (length(gate$missing) > 0) {
-      message("Thresholds are still missing for: ",
-              paste(gate$missing, collapse = ", "))
-      message("(Every active pipeline needs one. A pipeline left blank would")
-      message(" silently default to 0.05, which is far too strict for some")
-      message(" metrics and would quietly push samples into Tiers 3 and 4.)")
-      message("")
-    }
-
-    message("Everything you need is in 03_Score_Calculation_Output/.")
-    message("")
-    message("1. Open 'Threshold_Decision_Table.csv'. One row per candidate")
-    message("   threshold, with what it costs and what it buys:")
-    message("     null_fpr      share of UNRELATED sample-variety pairs that")
-    message("                   would slip under this distance. This is the")
-    message("                   false-positive rate you are choosing.")
-    message("     farmer_pass   share of farmer samples it would pass.")
-    message("     bin_pass_sd   how unevenly it treats the varieties. A large")
-    message("                   value means the cut is selecting varieties")
-    message("                   rather than match quality.")
-    message("     youden_J      agreement with trusted-source labels, if any")
-    message("                   were configured. Higher is better.")
-    message("2. Open 'Plot_Threshold_Decision.pdf'. Black is the farmer")
-    message("   best-match distribution, red is the unrelated-pair null. Your")
-    message("   threshold belongs where the black mass clears the red.")
-    message("3. Optional cross-checks in the same folder:")
-    message("     Threshold_Decision_Sheet.csv         - the Step 2 reference-panel view")
-    message("     Farmer_vs_Reference_Distributions.pdf")
-    message("     Threshold_Decision_Per_Variety.csv   - diagnostic only")
-    message("4. Open 'config.yml' and fill in the 'thresholds:' block.")
-    message("   Accepted values: a number, or one of")
-    message("     median       - typical replicate distance")
-    message("     permissive   - 95th percentile across varieties")
-    message("     calibrated   - the value giving 5% false negatives")
-    message("     per_variety  - each bin's own shrunk, neighbour-capped value")
-    message("   A number from the decision table is the recommended route: it")
-    message("   carries a stated false-positive rate, which the keywords do not.")
-    message("5. Source this script again to execute Phase 2.")
-    message("========================================================")
-
-    stop_quietly("Waiting for user threshold inputs in config.yml. Script halted gracefully.")
+    stop_quietly("Stopped until thresholds are set in config.yml.")
   }
 
   # Step 4
-  message("\n>>> THRESHOLDS DETECTED: Executing Final Classification <<<\n")
+  message("\n>>> Thresholds found: running step 4 <<<\n")
   run_classification(config)
 }
 
