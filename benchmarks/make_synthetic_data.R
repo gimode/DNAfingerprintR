@@ -298,18 +298,21 @@ write_numeric(geno_dart, "synthetic_numeric_dart.csv")
 
 sources <- c("Seed company", "Agro-dealer", "Local market", "Own saved seed")
 
+# The columns here are the standard metadata layout (see docs/HOWTO.md), so
+# this file doubles as a template.
+is_ref <- truth$sample_role == "reference"
+
 meta <- data.frame(short_name = ids, stringsAsFactors = FALSE)
-meta$is_reference   <- truth$sample_role == "reference"
-meta$reference      <- ifelse(meta$is_reference, truth$true_variety, "None")
-meta$material_class <- ifelse(meta$is_reference,
+meta$reference      <- ifelse(is_ref, truth$true_variety, "None")
+meta$material_class <- ifelse(is_ref,
                               vinfo$material_class[match(truth$true_variety, vinfo$variety)],
                               "")
-meta$source         <- ifelse(meta$is_reference, "", sample(sources, n_sample, replace = TRUE))
+meta$source         <- ifelse(is_ref, "", sample(sources, n_sample, replace = TRUE))
 
 # What the seller said the variety was. Seed companies are right 90% of the
 # time, everyone else 60%.
 claimed <- vapply(seq_len(n_sample), function(i) {
-  if (meta$is_reference[i]) return("")
+  if (is_ref[i]) return("")
   correct <- runif(1) < ifelse(meta$source[i] == "Seed company", 0.9, 0.6)
   real    <- truth$true_variety[i]
   if (correct && real %in% ref_vars) real else sample(ref_vars, 1)

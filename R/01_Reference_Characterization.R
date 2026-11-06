@@ -60,13 +60,14 @@ numeric_to_synthetic_counts <- function(geno_mat, format_type) {
 
 
 # Read the metadata and genotype file and return ref and alt count matrices
-load_and_prepare_data <- function(metadata_file, input_file, format, rep_column = NULL) {
+load_and_prepare_data <- function(metadata_file, input_file, format, rep_column = NULL,
+                                  columns = NULL) {
   cat("--- Step 1: Loading and Standardizing Data ---\n")
 
   if (!file.exists(metadata_file)) stop("Metadata file missing.")
   if (!file.exists(input_file)) stop("Input file missing.")
 
-  metadata <- read_csv_ids_as_character(metadata_file)
+  metadata <- read_metadata(metadata_file, columns)
 
   # Check that the replicate grouping column exists
   if (!is.null(rep_column) && !(rep_column %in% colnames(metadata))) {
@@ -1623,7 +1624,8 @@ run_reference_characterization <- function(config) {
     config$metadata_file,
     config$input_file,
     config$data_format,
-    config$ref_names_with_reps
+    config$ref_names_with_reps,
+    config$metadata_columns
   )
 
   qc_data <- run_global_qc(

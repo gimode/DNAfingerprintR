@@ -96,8 +96,8 @@ tds_classify_purported <- function(purported, consensus, similar_families,
   out <- rep(NA_character_, length(purported))
 
   for (i in seq_along(purported)) {
-    p <- purported[i]
-    k <- consensus[i]
+    p <- purported[[i]]
+    k <- consensus[[i]]   # [[ ]] drops the sample name, so identical() compares values only
 
     if (is.na(p) || is.na(k) || p == "" || k == "") next
     if (k %in% no_consensus) next
@@ -269,28 +269,24 @@ run_threshold_decision_support <- function(config) {
   if (!is.null(trusted_sources) && !is.null(config$metadata_file) &&
       file.exists(config$metadata_file)) {
 
-    meta <- read.csv(config$metadata_file, stringsAsFactors = FALSE,
-                     colClasses = c(short_name = "character"))
+    meta <- read_metadata(config$metadata_file, config$metadata_columns)
 
-    mcols         <- config$metadata_columns
-    purported_col <- if (is.null(mcols$purported_variety)) "purported_variety" else mcols$purported_variety
-    source_col    <- if (is.null(mcols$source)) "source" else mcols$source
-
-    missing_cols <- setdiff(c("short_name", source_col, purported_col), names(meta))
-    if (length(missing_cols) > 0) {
-      message("label check: metadata has no column ",
-              paste0("'", missing_cols, "'", collapse = ", "),
-              " (see metadata_columns in config.yml)")
+    missing_roles <- c("source", "purported_variety")[
+      !c("source", "purported_variety") %in% names(meta)]
+    if (length(missing_roles) > 0) {
+      message("label check: metadata has no ",
+              paste0("'", missing_roles, "'", collapse = " or "),
+              " column (see metadata_columns in config.yml)")
     }
 
-    if (length(missing_cols) == 0) {
+    if (length(missing_roles) == 0) {
       meta <- meta[!duplicated(meta$short_name), ]
       idx  <- match(sample_ids, meta$short_name)
 
-      agreement <- tds_classify_purported(meta[[purported_col]][idx], consensus,
+      agreement <- tds_classify_purported(meta$purported_variety[idx], consensus,
                                           similar_families, no_consensus)
       in_check  <- !is.na(idx) &
-                   meta[[source_col]][idx] %in% trusted_sources &
+                   meta$source[idx] %in% trusted_sources &
                    !is.na(agreement)
 
       if (sum(in_check) >= 30) {

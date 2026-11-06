@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-Cleanup for public release. Results are unchanged on every benchmark.
+Cleanup for public release. Assignments and scores are unchanged on every
+benchmark; the label-check columns and explorer outputs change as noted below.
 
 - Scripts rewritten with short comments; the reasoning moved to
   `docs/methods.md`, and the run guide to `docs/HOWTO.md`.
@@ -10,8 +11,17 @@ Cleanup for public release. Results are unchanged on every benchmark.
   `config_template.yml`. Scripts no longer install packages while running.
 - Pipeline names in dendrogram labels are shown as written in the config, with
   an optional `pipeline_labels` setting for short names.
-- The label check reads its column names from `metadata_columns` in the config
-  (default `purported_variety` and `source`).
+- Metadata columns have standard names (`short_name`, `reference`,
+  `material_class`, `source`, `purported_variety`), and `metadata_columns` in
+  the config maps any of them to other names. The synthetic metadata is a
+  complete example.
+- The dendrogram explorer and the handover take the material class from the
+  `material_class` column instead of parsing variety names. The explorer
+  writes its proposed decisions to its own output folder rather than over the
+  decision file.
+- Fixed the label check in step 3.5, which never counted an exact match as
+  "Same", so `youden_J` and `pc_retention` in Threshold_Decision_Table.csv
+  were wrong. Nothing else depended on them.
 - Removed packages that were loaded but not used (ape, ggrepel, mclust,
   UpSetR, knitr).
 - Added `benchmarks/`: a simulated panel with known answers in every input

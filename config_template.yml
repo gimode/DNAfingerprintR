@@ -49,10 +49,14 @@ thresholds:
 # pipeline_labels:
 #   maize_DAP_HH: "DAP"
 
-# Metadata columns used by the label check, if yours are named differently
+# Metadata column names, if yours differ from the standard ones
+# (see docs/HOWTO.md for what each column holds)
 metadata_columns:
+  sample_id:         "short_name"
+  reference:         "reference"
+  material_class:    "material_class"
+  source:            "source"
   purported_variety: "purported_variety"
-  source: "source"
 
 
 # --- 4b. Threshold decision support -------------------------------------------

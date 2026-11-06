@@ -30,23 +30,38 @@ source("tools/install_packages.R")
 | `external_<name>.csv` | optional; columns `short_name_sample`, `short_name_reference` and one column named `distance` or ending in `_score` |
 | decision file | optional; created during curation (section 4) |
 
-Metadata columns:
+### Metadata
 
-| Column | Required | Contents |
-|---|---|---|
-| `short_name` | yes | sample ID, matching the genotype file header |
-| `reference` | yes | variety name for reference samples; `None` or blank for farmer samples. Another column can be used through `ref_names_with_reps` |
-| `source` | for the label check | where the sample came from |
-| `purported_variety` | for the label check | the variety the sample was sold or reported as |
-| `cross_type` or `material_class` | optional | material type, used by the handover tables |
+One row per sample, reference and farmer samples together. The standard
+column names are below; `benchmarks/synthetic/synthetic_metadata.csv` is a
+complete example and can be used as a template. Extra columns are ignored.
 
-If your label-check columns have other names, map them in `config.yml`:
+| Column | Required | Contents | Used by |
+|---|---|---|---|
+| `short_name` | yes | sample ID, matching the genotype file header | every step |
+| `reference` | yes | variety name for reference samples; `None` or blank for farmer samples | every step: decides which samples are references, and groups their replicates |
+| `material_class` | no | material type of the reference, e.g. inbred, hybrid, OPV. Blank for farmer samples | dendrogram explorer (one cut height per class), handover (`Consensus_Reference_Type`) |
+| `source` | no | where a farmer sample came from, e.g. seed company, agro-dealer, market | label check in step 3.5 |
+| `purported_variety` | no | the variety a farmer sample was sold or reported as | label check in step 3.5 |
+
+The label check runs only when `source`, `purported_variety` and
+`trusted_sources` are all present.
+
+If your file uses other names, map them in `config.yml` instead of renaming
+the columns:
 
 ```yaml
 metadata_columns:
+  sample_id:         "sample"
+  reference:         "variety"
+  material_class:    "cross_type"
+  source:            "seller_type"
   purported_variety: "claimed_variety"
-  source: "seller_type"
 ```
+
+To group replicates by a different column from the one that marks references
+(for example a cleaned variety name), set `ref_names_with_reps` to that
+column.
 
 An external file named `external_maize_DAP.csv` becomes a pipeline called
 `maize_DAP`, and that name must be listed under `pipelines:`.
@@ -105,8 +120,9 @@ Use breeder names only. Invented labels such as `LONGE5 var a` create bins that
 external pipelines cannot match.
 
 `tools/helper_dendrogram_explorer.R` proposes decisions with a separate cut
-height for each material class (inbred, hybrid, OPV). It writes its proposals
-to the decision file, so keep a copy of any decisions you have already made.
+height for each material class, taken from the `material_class` column. It
+writes `Synonym_Decisions_proposed.csv` to `Curation_Explorer_Output/`; review
+it and copy it to the decision file path to use it.
 
 ## 5. Score the farmer samples
 

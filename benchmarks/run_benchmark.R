@@ -79,8 +79,8 @@ if (!is.na(handover_src)) {
 }
 if (!is.na(explorer_src)) {
   source(basename(explorer_src))
-  # The explorer writes a proposed decision file to curation$decision_file.
-  # Redirect it so a benchmark never overwrites real breeder decisions.
+  # Older versions of the explorer wrote to curation$decision_file. Point it
+  # at the output folder so a benchmark never overwrites real decisions.
   explorer_cfg <- config
   explorer_cfg$curation$decision_file <- file.path(
     out_dir, "Curation_Explorer_Output", "Synonym_Decisions_proposed.csv")

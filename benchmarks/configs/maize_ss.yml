@@ -10,6 +10,7 @@ external_pattern: benchmarks/local/maize_ss/external_*.csv
 data_format: counts
 metadata_columns:
   purported_variety: purpoted_variety
+  material_class: cross_type
 pipelines:
 - Allele_Fraction
 - Nei

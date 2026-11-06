@@ -27,7 +27,7 @@ install_and_load_validation_packages <- function() {
 
 
 # Reference metadata and bin lookup for the samples that passed step 1
-load_reference_metadata <- function(input_dir, metadata_file, rep_col = NULL) {
+load_reference_metadata <- function(input_dir, metadata_file, rep_col = NULL, columns = NULL) {
 
   cat("--- Step 1: Loading reference metadata from Phase 1 ---\n")
 
@@ -37,7 +37,7 @@ load_reference_metadata <- function(input_dir, metadata_file, rep_col = NULL) {
   if (!file.exists(lookup_path)) stop("Reference_Set_Lookup_Table.csv missing. Run Script 01 first.")
 
   ref_lookup_table <- read_csv_ids_as_character(lookup_path)
-  metadata         <- read_csv_ids_as_character(metadata_file)
+  metadata         <- read_metadata(metadata_file, columns)
 
   if (!is.null(rep_col) && rep_col %in% colnames(metadata)) {
     metadata$reference <- metadata[[rep_col]]
@@ -490,7 +490,8 @@ run_threshold_validation <- function(config) {
 
   install_and_load_validation_packages()
 
-  meta <- load_reference_metadata(input_dir, config$metadata_file, config$ref_names_with_reps)
+  meta <- load_reference_metadata(input_dir, config$metadata_file, config$ref_names_with_reps,
+                                  config$metadata_columns)
 
   matrices       <- load_reference_matrices(input_dir, meta$short_name, config,
                                            pipeline_conf$run_af)

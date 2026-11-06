@@ -10,10 +10,11 @@
 #   3. Plot
 #   4. Run the explorer
 #
-# It reads step 1 outputs and writes a proposed decision file, which step 1
-# reads on its next run. Inbreds, hybrids and OPVs differ too much to share one
-# cut height. In a non-interactive session it writes the suggested decisions
-# and plots without prompting.
+# Inbreds, hybrids and OPVs differ too much to share one cut height. The class
+# of each variety comes from the material_class metadata column. The explorer
+# reads step 1 outputs and writes Synonym_Decisions_proposed.csv to its own
+# output folder; copy it to the decision_file path to use it in step 1. In a
+# non-interactive session it writes the proposals and plots without prompting.
 #
 # Usage, from the project root:
 #   source("tools/helper_dendrogram_explorer.R")
@@ -32,22 +33,26 @@ invisible(lapply(sort(list.files("R", pattern = "^[0-9]{2}_.*\\.R$", full.names 
 
 
 # 1. Material classes and starting heights -------------------------------------
-# Class comes from the variety-name prefix ("3WH REF ...", "OPV REF ...",
-# "OPVxOPV REF ...", "LOCAL ..."). For other naming schemes, supply a CSV with
-# columns reference_variety and material_class.
 
-# Material class of each variety from its name, or from an override file
-infer_material_class <- function(variety_names, override_file = NULL) {
+# Material class of each variety: the most common material_class among its
+# reference samples. An optional CSV (reference_variety, material_class)
+# overrides individual varieties. Without the column, all varieties share one
+# class, "all".
+infer_material_class <- function(meta, override_file = NULL) {
 
-  cls <- rep("OTHER", length(variety_names))
+  varieties <- sort(unique(meta$reference))
+  cls <- setNames(rep("all", length(varieties)), varieties)
 
-  # OPVxOPV must be checked before OPV
-  cls[grepl("^\\s*OPVxOPV", variety_names, ignore.case = TRUE)] <- "OPVxOPV"
-  cls[grepl("^\\s*OPV",     variety_names, ignore.case = TRUE) & cls == "OTHER"] <- "OPV"
-  cls[grepl("LOCAL",        variety_names, ignore.case = TRUE)] <- "LOCAL"
-  cls[grepl("^\\s*[0-9]?WH|HYBRID|^\\s*3WH", variety_names, ignore.case = TRUE)] <- "HYBRID"
-
-  names(cls) <- variety_names
+  if ("material_class" %in% colnames(meta)) {
+    has_class <- meta[!is.na(meta$material_class) & meta$material_class != "", ]
+    cls[] <- "unclassified"
+    for (v in intersect(varieties, has_class$reference)) {
+      tab <- sort(table(has_class$material_class[has_class$reference == v]), decreasing = TRUE)
+      cls[[v]] <- names(tab)[1]
+    }
+  } else {
+    cat("  - No material_class column in the metadata; using one class for all varieties.\n")
+  }
 
   if (!is.null(override_file) && file.exists(override_file)) {
     ov <- read_csv_ids_as_character(override_file)
@@ -221,8 +226,10 @@ plot_adaptive_dendrogram <- function(hc, proposal, meta, class_heights,
        main = "Adaptive clustering of references (per-class cut heights)")
 
   # One reference line per class
-  cls_cols <- c(HYBRID = "#0072B2", OPV = "#D55E00",
-                OPVxOPV = "#009E73", LOCAL = "#CC79A7", OTHER = "grey40")
+  okabe_ito <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7",
+                 "#E69F00", "#56B4E9", "#F0E442", "#000000")
+  cls_cols  <- setNames(rep(okabe_ito, length.out = length(class_heights)),
+                        names(class_heights))
   for (cl in names(class_heights)) {
     abline(v = class_heights[[cl]],
            col = ifelse(cl %in% names(cls_cols), cls_cols[[cl]], "grey40"),
@@ -287,7 +294,7 @@ explore_reference_dendrogram <- function(config = NULL,
 
   nei_dist <- read_square_matrix(nei_path)
 
-  metadata <- read_csv_ids_as_character(config$metadata_file)
+  metadata <- read_metadata(config$metadata_file, config$metadata_columns)
   if (!is.null(config$ref_names_with_reps) &&
       config$ref_names_with_reps %in% colnames(metadata)) {
     metadata$reference <- metadata[[config$ref_names_with_reps]]
@@ -317,8 +324,7 @@ explore_reference_dendrogram <- function(config = NULL,
                       method = "complete")
   node_tips <- build_node_tips(hc)
 
-  varieties <- sort(unique(meta$reference))
-  tip_class <- infer_material_class(varieties, class_override_file)
+  tip_class <- infer_material_class(meta, class_override_file)
 
   cat("\n  Material classes detected:\n")
   print(table(tip_class))
@@ -401,7 +407,7 @@ explore_reference_dendrogram <- function(config = NULL,
     }
 
     cat("\n  Options:\n")
-    cat("    <class> <height>   set one class's height (e.g. 'HYBRID 0.06')\n")
+    cat("    <class> <height>   set one class's height (e.g. 'hybrid 0.06')\n")
     cat("    plot               write the dendrogram at the current heights\n")
     cat("    w                  write the decision file and finish\n")
     cat("    q                  quit without writing\n")
@@ -463,15 +469,17 @@ explore_reference_dendrogram <- function(config = NULL,
         )
       )
 
-    dec_path <- config$curation$decision_file %||% file.path("data", "Synonym_Decisions.csv")
-    dir.create(dirname(dec_path), recursive = TRUE, showWarnings = FALSE)
+    # Written to the explorer's own folder, so existing decisions are never
+    # overwritten
+    dec_path <- file.path(out_dir, "Synonym_Decisions_proposed.csv")
     write.csv(decisions, dec_path, row.names = FALSE)
 
     n_blank <- sum(decisions$Breeder_Decision == "")
     cat(paste0("\n  - Decision file written to ", dec_path, "\n"))
     cat(paste0("    ", nrow(decisions) - n_blank, " rows pre-filled from the evidence; ",
                n_blank, " left blank for you to decide.\n"))
-    cat("    Fill those in, then re-run step 1 with force_recalculate: true.\n")
+    cat("    Fill those in, copy the file to the decision_file path in config.yml,\n")
+    cat("    then re-run step 1 with force_recalculate: true.\n")
   }
 
   cat("\n--- EXPLORER COMPLETE ---\n")

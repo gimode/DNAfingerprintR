@@ -68,7 +68,7 @@ load_handover_inputs <- function(config) {
                    read_csv_ids_as_character(file.path(d2, "LOO_Validation_Detail.csv")) else NULL,
     suggestions = if (file.exists(file.path(d2, "Threshold_Suggestions.csv")))
                    read_csv_ids_as_character(file.path(d2, "Threshold_Suggestions.csv")) else NULL,
-    metadata   = read_csv_ids_as_character(config$metadata_file)
+    metadata   = read_metadata(config$metadata_file, config$metadata_columns)
   )
 
   if (!is.null(config$ref_names_with_reps) &&
@@ -350,48 +350,22 @@ coherent_trio <- function(report, cons, keep) {
 
 # 5. Reference type and bin support --------------------------------------------
 
-# Material type of each bin, from the metadata type column when there is one,
-# otherwise from the bin name
+# Material type of each bin: the most common material_class among its
+# reference samples (NA when the metadata has no such column)
 derive_reference_type <- function(lookup, metadata) {
 
-  type_col <- intersect(c("X_type_original", "cross_type", "material_class"),
-                        colnames(metadata))
-  name_col <- NULL
-
-  if (length(type_col) > 0) {
-    type_col <- type_col[1]
-    # Metadata column that holds the variety names used in the lookup
-    for (cand in c("reference_original", "reference")) {
-      if (cand %in% colnames(metadata) &&
-          length(intersect(metadata[[cand]], lookup$reference_variety)) > 0) {
-        name_col <- cand; break
-      }
-    }
-  }
-
-  prefix_type <- function(x) {
-    ty <- rep("None", length(x))
-    ty[grepl("^\\s*OPVxOPV", x, ignore.case = TRUE)] <- "OPVxOPV"
-    ty[grepl("^\\s*OPV", x, ignore.case = TRUE) & ty == "None"] <- "OPV"
-    ty[grepl("LOCAL", x, ignore.case = TRUE)] <- "LOCAL"
-    ty[grepl("WH|HYBRID", x, ignore.case = TRUE)] <- "3WH"
-    ty
-  }
-
-  if (is.null(name_col)) {
-    cat("  - Reference type: no matching metadata column; using bin-name prefixes.\n")
+  if (!"material_class" %in% colnames(metadata)) {
+    cat("  - Reference type: no material_class column in the metadata.\n")
     return(data.frame(
-      representative_label = unique(lookup$representative_label),
-      Consensus_Reference_Type = prefix_type(unique(lookup$representative_label)),
+      representative_label     = unique(lookup$representative_label),
+      Consensus_Reference_Type = NA_character_,
       stringsAsFactors = FALSE
     ))
   }
 
-  cat(paste0("  - Reference type from metadata columns '", name_col, "' / '", type_col, "'.\n"))
-
   var_type <- metadata %>%
-    select(variety = !!sym(name_col), ty = !!sym(type_col)) %>%
-    filter(!is.na(variety), !is.na(ty)) %>%
+    select(variety = reference, ty = material_class) %>%
+    filter(!is.na(variety), !is.na(ty), ty != "") %>%
     distinct()
 
   lookup %>%
@@ -400,8 +374,7 @@ derive_reference_type <- function(lookup, metadata) {
     summarise(
       Consensus_Reference_Type = {
         v <- ty[!is.na(ty)]
-        if (length(v) == 0) prefix_type(representative_label[1]) else
-          names(sort(table(v), decreasing = TRUE))[1]
+        if (length(v) == 0) NA_character_ else names(sort(table(v), decreasing = TRUE))[1]
       },
       .groups = "drop"
     )

@@ -25,7 +25,8 @@ install_and_load_scoring_packages <- function() {
 
 
 # Load the filtered data, lookup table and metadata written by step 1
-load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NULL) {
+load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NULL,
+                                         columns = NULL) {
   cat("--- Step 1: Loading clean data from Phase 1 ---\n")
 
   genotypes_path   <- file.path(input_dir, "filtered_imputed_genotypes.csv")
@@ -47,7 +48,7 @@ load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NUL
 
   filtered_raw_counts <- read_csv_ids_as_character(counts_path, check.names = FALSE)
   ref_lookup_table    <- read_csv_ids_as_character(lookup_path)
-  metadata            <- read_csv_ids_as_character(metadata_file)
+  metadata            <- read_metadata(metadata_file, columns)
 
   # Use the replicate grouping column from config as 'reference'
   if (!is.null(rep_col) && rep_col %in% colnames(metadata)) {
@@ -523,7 +524,8 @@ run_score_calculation <- function(config) {
 
   install_and_load_scoring_packages()
   phase1_data <- load_phase1_data_for_scoring(input_dir, config$metadata_file,
-                                              config$ref_names_with_reps)
+                                              config$ref_names_with_reps,
+                                              config$metadata_columns)
 
   ref_counts <- as.matrix(phase1_data$filtered_raw_ref_counts)
   alt_counts <- as.matrix(phase1_data$filtered_raw_alt_counts)

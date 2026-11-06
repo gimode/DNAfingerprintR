@@ -47,11 +47,12 @@ for (cfg in configs) {
     next
   }
 
-  cmp <- system2(rscript, c("benchmarks/compare_outputs.R", file.path(base_root, name), out),
-                 stdout = TRUE, stderr = TRUE)
+  cmp <- suppressWarnings(system2(rscript, c("benchmarks/compare_outputs.R",
+                                             file.path(base_root, name), out),
+                                  stdout = TRUE, stderr = TRUE))
   ok <- is.null(attr(cmp, "status"))
   cat(sprintf("%-28s %s\n", name, if (ok) "matches baseline" else "DIFFERS from baseline"))
-  if (!ok) cat(paste0("    ", grep("DIFF|MISSING|^ +[a-z]", cmp, value = TRUE)), sep = "\n")
+  if (!ok) cat(paste0("    ", grep("DIFF|MISSING|differ", cmp, value = TRUE)), sep = "\n")
   status[name] <- if (ok) "same" else "differs"
 }
 

@@ -46,6 +46,7 @@ if (!is.null(POSTHOC_TARGET_FPR)) {
 # Always build the table
 config$threshold_support$always <- TRUE
 
+source(file.path("R", "00_distance_functions.R"))
 source(file.path("R", "05_Threshold_Decision_Support.R"))
 
 posthoc_result <- run_threshold_decision_support(config)

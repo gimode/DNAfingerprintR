@@ -86,6 +86,52 @@ read_csv_ids_as_character <- function(path, ...) {
 }
 
 
+# Standard metadata column names. Each one can be pointed at a differently
+# named column through metadata_columns in config.yml.
+#   sample_id          sample ID, matching the genotype file
+#   reference          variety name for reference samples, "None" or blank
+#                      for farmer samples
+#   material_class     material type (e.g. inbred, hybrid, OPV); optional
+#   source             where the sample came from; optional
+#   purported_variety  variety the sample was sold or reported as; optional
+METADATA_COLUMNS <- c(
+  sample_id         = "short_name",
+  reference         = "reference",
+  material_class    = "material_class",
+  source            = "source",
+  purported_variety = "purported_variety"
+)
+
+# Read the metadata file and rename mapped columns to the standard names
+read_metadata <- function(path, columns = NULL) {
+
+  mapping <- METADATA_COLUMNS
+  for (role in intersect(names(columns), names(mapping))) {
+    mapping[[role]] <- columns[[role]]
+  }
+
+  # read.csv() makes column names syntactic, so the mapping is too
+  mapping <- setNames(make.names(mapping), names(mapping))
+
+  header  <- names(utils::read.csv(path, nrows = 0))
+  as_text <- intersect(header, c(PIPELINE_ID_COLUMNS, mapping[["sample_id"]], mapping[["reference"]]))
+  col_classes <- if (length(as_text) > 0) setNames(rep("character", length(as_text)), as_text) else NA
+
+  meta <- utils::read.csv(path, colClasses = col_classes, stringsAsFactors = FALSE)
+
+  for (role in names(mapping)) {
+    from <- mapping[[role]]
+    to   <- METADATA_COLUMNS[[role]]
+    if (from == to || !(from %in% names(meta))) next
+    # A column already using the standard name gives way to the mapped one
+    if (to %in% names(meta)) names(meta)[names(meta) == to] <- paste0(to, "_unmapped")
+    names(meta)[names(meta) == from] <- to
+  }
+
+  meta
+}
+
+
 # Read a matrix whose row names are sample IDs, keeping the IDs as text
 read_matrix_ids_as_character <- function(path, ...) {
 

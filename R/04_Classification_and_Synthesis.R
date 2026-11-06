@@ -815,7 +815,7 @@ run_classification <- function(config) {
   # Load data
   cat("\n--- Loading Data & Dictionaries ---\n")
 
-  metadata_df <- read_csv_ids_as_character(config$metadata_file)
+  metadata_df <- read_metadata(config$metadata_file, config$metadata_columns)
   if (!is.null(config$ref_names_with_reps) &&
       config$ref_names_with_reps %in% colnames(metadata_df)) {
     metadata_df$reference <- metadata_df[[config$ref_names_with_reps]]
