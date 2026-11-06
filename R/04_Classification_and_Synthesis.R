@@ -1,51 +1,42 @@
 # ==============================================================================
-# SCRIPT: 04_Classification_and_Synthesis.R
-# ==============================================================================
-# Author: Bioinformatics Analyst
+# Title:       Classification and synthesis (step 4)
+# Author:      Davis Gimode
+# Description: This script applies the thresholds, combines the pipelines into
+#              a consensus call for each farmer sample and adds the evidence
+#              needed to interpret it.
 #
-# OBJECTIVE:
-# 1. Resolves thresholds (numeric, "median", "permissive", "calibrated",
-#    "per_variety") and classifies each farmer sample.
-# 2. Computes the best-vs-second separation, the estimated second-component
-#    share, and the off-axis residual - all on scales comparable across metrics.
-# 3. Merges within-sample diversity, its excess over the assigned bin, reference
-#    panel quality, and technical QC.
-# 4. Assigns a Sample_State from the combined evidence, and a Confidence that
-#    accounts for what the reference panel can actually support.
-# 5. Generates diagnostic dendrograms and pipeline health visualisations.
+# Workflow:
+#   1. Load libraries and data
+#   2. Threshold resolution
+#   3. Bin-level scoring per pipeline
+#   4. Consensus geometry
+#   5. Consensus tiers
+#   6. Sample states and confidence
+#   7. Mixture evidence (count data)
+#   8. Diagnostic dendrograms
+#   9. Run step 4
 #
-# CLASSIFICATION SCHEME (4 Tiers / 8 Categories)
-# The two axes are (a) AGREEMENT of the pipelines on the nearest reference
-# variety, and (b) whether that match PASSES the distance threshold. The tiers
-# map onto three real-world outcomes for bulked farmer samples:
-#   Tier 1  Clear Match          -> pure / near-pure known variety
-#   Tier 2  Predominant Match    -> mixture with one dominant known variety
-#   Tier 3  Likely Novel         -> consistent identity, but absent from panel
-#   Tier 4  Complex / Unassignable -> no dominant component
-# Within each tier the "(Weak)" suffix marks the lower-confidence variant of the
-# same outcome (e.g. one pipeline dissenting or below threshold).
-#
-# SEPARATION OF CONCERNS
-# ----------------------
-# Tier and Category remain PURE statements about pipeline agreement and
-# threshold passing - their meaning is unchanged from previous versions, so any
-# existing downstream filter still works. Reference-panel weakness and technical
-# QC problems are expressed in Confidence, Downgrade_Reason and Sample_State
-# instead of being folded into the tier.
+# Tiers and categories:
+#   Tier 1  Clear Match            pure or near-pure known variety
+#   Tier 2  Predominant Match      one known variety dominates
+#   Tier 3  Likely Novel           consistent identity, not in the panel
+#   Tier 4  Complex / Unassignable no dominant component
+# "(Weak)" marks the lower-confidence version of a category. Tier and Category
+# describe only pipeline agreement and threshold passing; panel weakness and
+# QC problems are reported in Confidence, Downgrade_Reason and Sample_State.
 # ==============================================================================
 
 
-# ==============================================================================
-# SECTION 1: LIBRARIES & LOADING
-# ==============================================================================
+# 1. Load libraries and data ---------------------------------------------------
 
+# Attach the packages used in step 4
 install_and_load_classification_packages <- function() {
   cat("--- Loading packages ---\n")
   load_packages(c("tidyverse", "ggplot2", "dendextend", "RColorBrewer"))
 }
 
 
-# --- Load one optional CSV, returning NULL rather than failing ---------------
+# Read a CSV if it exists, otherwise return NULL
 read_optional_csv <- function(path, label) {
   if (file.exists(path)) {
     cat(paste0("  - Loaded ", label, ".\n"))
@@ -56,36 +47,29 @@ read_optional_csv <- function(path, label) {
 }
 
 
-# --- Load a square matrix written with row names -----------------------------
+# Read a square matrix written with row names, if it exists
 read_optional_matrix <- function(path) {
   if (!file.exists(path)) return(NULL)
   read_square_matrix(path)
 }
 
 
-# ==============================================================================
-# SECTION 2: THRESHOLD RESOLUTION
-# ==============================================================================
-# Modes:
-#   <numeric>     use exactly this value
-#   "median"      Typical_Threshold_Median      from script 02
-#   "permissive"  Permissive_Threshold_Percentile from script 02
-#   "calibrated"  Threshold_at_5pct_FNR         from script 02's LOO calibration
-#   "per_variety" the shrunk, neighbour-capped per-bin threshold from script 01
-#
-# "per_variety" is the only mode that is not a single number: each bin carries
-# its own threshold, so a tight inbred gets a tight one and a diffuse OPV
-# reference gets a wider one - but never wider than half the distance to its
-# nearest neighbouring bin.
-# ==============================================================================
+# 2. Threshold resolution ------------------------------------------------------
+# Accepted values per pipeline:
+#   number         used as given
+#   "median"       Typical_Threshold_Median from step 2
+#   "permissive"   Permissive_Threshold_Percentile from step 2
+#   "calibrated"   Threshold_at_5pct_FNR from step 2
+#   "per_variety"  each bin's own shrunk, neighbour-capped threshold from step 1
 
+# Turn the configured threshold for one pipeline into a value (or per-bin values)
 resolve_threshold <- function(p_name, config, suggestions_df, signatures_df) {
 
   raw_thresh <- config$thresholds[[p_name]]
 
   blank <- list(mode = "default", value = 0.05, per_label = NULL)
 
-  # --- Numeric wins outright ---------------------------------------------
+  # A number is used as given
   if (!is.null(raw_thresh) && !is.character(raw_thresh)) {
     return(list(mode = "config", value = as.numeric(raw_thresh), per_label = NULL))
   }
@@ -97,7 +81,7 @@ resolve_threshold <- function(p_name, config, suggestions_df, signatures_df) {
 
   keyword <- tolower(trimws(as.character(raw_thresh)))
 
-  # --- Per-bin thresholds from the reference signatures -------------------
+  # Per-bin thresholds from the reference signatures
   if (keyword == "per_variety") {
 
     if (is.null(signatures_df) || !("threshold_variety" %in% colnames(signatures_df))) {
@@ -121,12 +105,12 @@ resolve_threshold <- function(p_name, config, suggestions_df, signatures_df) {
 
     return(list(
       mode      = "per_variety",
-      value     = fallback,          # used for any bin without its own value
+      value     = fallback,          # for bins without their own value
       per_label = setNames(per_label$threshold, per_label$representative_label)
     ))
   }
 
-  # --- Global keywords ---------------------------------------------------
+  # Global keywords
   if (is.null(suggestions_df) || nrow(suggestions_df) == 0) {
     warning(paste("Suggestions file missing for auto-lookup. Defaulting", p_name, "to 0.05"))
     return(blank)
@@ -157,30 +141,14 @@ resolve_threshold <- function(p_name, config, suggestions_df, signatures_df) {
 }
 
 
-# ==============================================================================
-# SECTION 3: PER-PIPELINE SCORING AT BIN LEVEL
-# ==============================================================================
-# For every farmer sample this produces the best and second-best BIN, the
-# normalised separation between them, the estimated share of the second
-# component, the off-axis residual, and Match_Quality.
-#
-# WHY THE OLD RATIO WAS NOT ENOUGH
-# --------------------------------
-# Robustness_Ratio = d2 / d1 is scale-free under rescaling but not floor-free.
-# Each metric has a noise floor f (two replicates are not at distance zero), so
-# the ratio behaves as (f + c) / (f + b) and compresses toward 1 as f grows.
-# Allele Fraction has the largest floor, so its ratios clustered near 1 and it
-# was flagged "Closely Related" almost regardless of biology - which is why one
-# robustness_threshold could not serve all metrics.
-#
-# Separation = (d2 - d1) / D(bin1, bin2) is dimensionless, bounded in [0, 1] by
-# the triangle inequality, and comparable across metrics by construction. It
-# also answers the question that matters: is the sample closer to bin 1 than to
-# bin 2 by an amount that is MEANINGFUL given how different those two bins
-# actually are? A near-synonym pair has a small D, so a small raw gap is
-# correctly attributed to the reference panel rather than to the sample.
-# ==============================================================================
+# 3. Bin-level scoring per pipeline --------------------------------------------
+# For each farmer sample: best and second-best bin, separation, second-component
+# share, off-axis ratio and match quality.
+#   Separation = (d2 - d1) / D(bin1, bin2)
+# Dividing by the distance between the two bins keeps separation between 0 and
+# 1 for every metric, and a close synonym pair is not mistaken for a weak call.
 
+# Bin-level scores and geometry for one pipeline
 score_pipeline_at_bin_level <- function(p_name, bin_scores, label_matrix,
                                        thresh_spec, constants_row) {
 
@@ -207,7 +175,7 @@ score_pipeline_at_bin_level <- function(p_name, bin_scores, label_matrix,
 
   out <- best %>% left_join(second, by = "Farmer_Sample_ID")
 
-  # --- Between-bin distance, the denominator for the geometry -------------
+  # Distance between the best and second-best bins
   out$D_between <- NA_real_
   if (!is.null(label_matrix)) {
     ok <- !is.na(out$Bin_Best) & !is.na(out$Bin_Second) &
@@ -228,15 +196,14 @@ score_pipeline_at_bin_level <- function(p_name, bin_scores, label_matrix,
   out$Second_Share <- geom$share
   out$Offaxis      <- geom$offaxis
 
-  # --- Legacy ratio, retained for continuity -----------------------------
-  # The 999 sentinel is replaced by NA so that numeric summaries behave.
+  # d2 / d1 ratio, kept for older outputs (999 replaced by NA)
   out$Robustness_Ratio <- ifelse(
     !is.na(out$d2) & !is.na(out$d1) & out$d1 > 0,
     round(out$d2 / out$d1, 2),
     NA_real_
   )
 
-  # --- Match_Quality on a common 0-1 scale ------------------------------
+  # Match quality on the common 0-1 scale
   if (!is.null(constants_row) && nrow(constants_row) == 1) {
     out$Match_Quality <- round(standardise_match_quality(
       out$d1,
@@ -247,7 +214,7 @@ score_pipeline_at_bin_level <- function(p_name, bin_scores, label_matrix,
     out$Match_Quality <- NA_real_
   }
 
-  # --- Thresholds -------------------------------------------------------
+  # Thresholds
   if (identical(thresh_spec$mode, "per_variety") && !is.null(thresh_spec$per_label)) {
     per <- thresh_spec$per_label[out$Bin_Best]
     per[is.na(per)] <- thresh_spec$value
@@ -264,40 +231,19 @@ score_pipeline_at_bin_level <- function(p_name, bin_scores, label_matrix,
 }
 
 
-# ==============================================================================
-# SECTION 3b: CONSENSUS-COHERENT GEOMETRY
-# ==============================================================================
-# Every column produced here describes the sample RELATIVE TO ITS CONSENSUS BIN.
-# Only the pipelines that actually chose that bin may therefore contribute.
-#
-# WHY THIS RESTRICTION EXISTS
-# ---------------------------
-# A pipeline that nominated a different variety has a (best, second-best) pair
-# describing a completely different comparison. Pooling it in meant a sample
-# could be reported with a runner-up bin that no agreeing pipeline had ever
-# proposed, and with a separation measured against a bin pair unrelated to the
-# assigned one. On a 4-pipeline run with one dissenter this affected every
-# "(Weak)" and every Tier 2 sample.
-#
-# WHEN THERE IS NO CONSENSUS BIN (Tier 4: "None" / "Unassigned")
-#   Separation and Second_Component_Label are NA - there is no bin for them to
-#   be relative to, and reporting a number would be false precision.
-#   Second_Component_Share, Offaxis_Ratio and Match_Quality fall back to every
-#   contributing pipeline, because "how far between two references does this sit"
-#   remains meaningful without an agreed identity, and the sample-state cascade
-#   depends on it to recognise complex mixtures. Consensus_Label tells you which
-#   of the two regimes produced any given row, so no extra column is needed.
-#
-# This function is the SINGLE definition of that summary. Script 04 calls it
-# with its own consensus; handover_preprocessing.R calls it with a consensus
-# re-derived after dropping a pipeline. Neither one reimplements it.
-# ==============================================================================
+# 4. Consensus geometry --------------------------------------------------------
+# Geometry columns describe the sample relative to its consensus bin, so only
+# pipelines that chose that bin contribute. When there is no consensus bin
+# (Tier 4), Separation and Second_Component_Label are NA, and share, off-axis
+# ratio and match quality use every contributing pipeline.
+# Also used by tools/handover_preprocessing.R when a pipeline is dropped.
 
+# Geometry columns summarised over the pipelines that back the consensus
 summarise_consensus_geometry <- function(report, active, consensus_label) {
 
   n <- nrow(report)
 
-  # Which pipelines back the consensus label, per sample?
+  # Pipelines that back the consensus label, per sample
   label_mat <- as.matrix(report[, paste0("Label_", active), drop = FALSE])
 
   agree_mat <- matrix(FALSE, nrow = n, ncol = length(active))
@@ -308,7 +254,7 @@ summarise_consensus_geometry <- function(report, active, consensus_label) {
   has_bin <- !is.na(consensus_label) &
              !(consensus_label %in% c("None", "Unassigned"))
 
-  # Pull a per-pipeline block, tolerating columns an external pipeline omits.
+  # Per-pipeline columns, allowing for columns an external pipeline lacks
   grab <- function(prefix) {
     cols <- paste0(prefix, active)
     m <- matrix(NA, nrow = n, ncol = length(cols))
@@ -317,8 +263,8 @@ summarise_consensus_geometry <- function(report, active, consensus_label) {
     m
   }
 
-  # strict = TRUE   -> NA when there is no consensus bin
-  # strict = FALSE  -> pool across every contributing pipeline instead
+  # strict = TRUE: NA when there is no consensus bin
+  # strict = FALSE: pool across every contributing pipeline instead
   reduce_rows <- function(m, fun, strict) {
     vapply(seq_len(n), function(i) {
 
@@ -339,9 +285,8 @@ summarise_consensus_geometry <- function(report, active, consensus_label) {
 
   nxt <- grab("Next_")
 
-  # Runner-up bin: whichever bin the agreeing pipelines most often nominate.
-  # Because an agreeing pipeline's second-best is by construction NOT its own
-  # best, this can never return the consensus bin itself.
+  # Runner-up bin: the one the agreeing pipelines name most often. It can never
+  # be the consensus bin itself.
   second_label <- vapply(seq_len(n), function(i) {
     if (!has_bin[i]) return(NA_character_)
     x <- as.character(nxt[i, agree_mat[i, ]])
@@ -351,8 +296,7 @@ summarise_consensus_geometry <- function(report, active, consensus_label) {
   }, character(1))
 
   data.frame(
-    # The minimum is used for quality and separation: a call is only as
-    # trustworthy as the least convinced metric that supports it.
+    # The minimum is used, so a call is only as strong as its weakest support
     Match_Quality          = round(reduce_rows(grab("MatchQuality_"), min,    FALSE), 3),
     Separation             = round(reduce_rows(grab("Separation_"),   min,    TRUE),  3),
     Second_Component_Label = second_label,
@@ -363,26 +307,16 @@ summarise_consensus_geometry <- function(report, active, consensus_label) {
 }
 
 
-# ==============================================================================
-# SECTION 4: CONSENSUS TIER LOGIC (4-Tier / 8-Category)
-# ==============================================================================
-# Returns, per sample:
-#   Consensus_Label           - the agreed representative label ("None" if no majority)
-#   Tier                      - "Tier 1".."Tier 4"
-#   Category                  - one of the 8 scenario-aligned labels
-#   N_Pipelines_Contributing  - number of pipelines that returned a (non-NA) call
-#   N_Pipelines_Agreeing      - how many of those chose the consensus label
-#
-# N_Pipelines_Contributing is reported so that a call built from, say, 2 of 3
-# pipelines is distinguishable from a full 3-of-3 agreement: "unanimous" is
-# always relative to the pipelines that actually contributed.
-# ==============================================================================
+# 5. Consensus tiers -----------------------------------------------------------
+# Returns Consensus_Label ("None" without a majority), Tier, Category,
+# N_Pipelines_Contributing (pipelines with a call) and N_Pipelines_Agreeing.
 
+# Consensus label, tier and category for one sample
 calculate_tier <- function(pass_vector, label_vector) {
 
   valid_indices <- !is.na(label_vector)
 
-  # No pipeline returned a usable call -> Unassignable with zero contributors.
+  # No usable call from any pipeline
   if (sum(valid_indices) == 0) {
     return(list(
       Consensus_Label = "Unassigned",
@@ -397,7 +331,7 @@ calculate_tier <- function(pass_vector, label_vector) {
   passes <- pass_vector[valid_indices]
   passes[is.na(passes)] <- FALSE
 
-  total_pipelines <- length(labels)   # contributing (non-NA) pipelines only
+  total_pipelines <- length(labels)   # pipelines with a call
   pass_count <- sum(passes)
 
   label_counts <- sort(table(labels), decreasing = TRUE)
@@ -415,46 +349,41 @@ calculate_tier <- function(pass_vector, label_vector) {
   consensus_label <- top_label
 
   if (is_unanimous) {
-    # ---- All contributing pipelines agree on the variety ----
+    # All contributing pipelines agree
     if (all_failed) {
-      # Consistent identity, but every pipeline is beyond threshold:
-      # strong evidence of a variety not represented in the reference panel.
+      # Same variety from every pipeline, but all beyond threshold
       tier <- "Tier 3"; category <- "Likely Novel"
     } else if (all_passed) {
-      # Clean, confirmed identification.
+      # Agreed and every pipeline passes
       tier <- "Tier 1"; category <- "Clear Match"
     } else {
-      # Agreed identity, but at least one pipeline falls below threshold.
+      # Agreed, but at least one pipeline fails the threshold
       tier <- "Tier 1"; category <- "Clear Match (Weak)"
     }
   } else if (has_majority) {
-    # ---- A strict majority (but not all) agree on the variety ----
+    # A strict majority (not all) agree
     if (all_failed) {
-      # Majority agree on a nearest variety, but all fail threshold:
-      # tentative novel type.
+      # Majority agree, but all fail the threshold
       tier <- "Tier 3"; category <- "Likely Novel (Weak)"
     } else if (all_passed) {
-      # Dominant variety present and every pipeline passes.
+      # Dominant variety and every pipeline passes
       tier <- "Tier 2"; category <- "Predominant Match"
     } else {
-      # Dominant variety present, but at least one pipeline below threshold.
+      # Dominant variety, at least one pipeline fails the threshold
       tier <- "Tier 2"; category <- "Predominant Match (Weak)"
     }
   } else {
-    # ---- No majority: pipelines disagree on the nearest variety ----
+    # No majority
     consensus_label <- "None"
     agreement_count <- agreement_count   # kept for reporting
 
-    # Strict ">50% pass" splits the two Tier-4 outcomes. Using ">" (not ">=")
-    # means an even split (e.g. 2 pass / 2 fail) resolves to "Unassignable",
-    # matching the written definition that a Complex Mixture requires MORE than
-    # half of the pipelines to pass.
+    # More than half must pass for a Complex Mixture, so an even split
+    # (e.g. 2 pass, 2 fail) is Unassignable
     if (pass_count > (total_pipelines / 2)) {
-      # Close to several references, methods disagree, but mostly passing:
-      # a complex mixture with no single dominant component.
+      # Methods disagree but mostly pass
       tier <- "Tier 4"; category <- "Complex Mixture"
     } else {
-      # Disagreement and mostly failing: no usable assignment.
+      # Methods disagree and mostly fail
       tier <- "Tier 4"; category <- "Unassignable"
     }
   }
@@ -469,30 +398,14 @@ calculate_tier <- function(pass_vector, label_vector) {
 }
 
 
-# ==============================================================================
-# SECTION 5: SAMPLE STATE CASCADE
-# ==============================================================================
-# Eight biologically meaningful states, evaluated in a fixed order. Technical
-# quality is checked FIRST, because a failed sample imitates a complex mixture
-# and a novel variety equally well - without that gate the schema confidently
-# reports a pipetting problem as biology.
-#
-# READING THE STATES ACROSS CROPS
-#   Bean (autogamous, near-homozygous references): the diversity axis is close
-#     to a switch. Elevated diversity means physical mixture or seed-lot
-#     contamination, since expected diversity sits at the error floor. State 4
-#     essentially does not occur.
-#   Maize: expected diversity spans inbred ~0, F1 moderate but concentrated at
-#     specific loci, OPV and landrace high and diffuse. Absolute diversity is
-#     nearly uninformative, which is why Diversity_Excess (relative to the
-#     ASSIGNED bin) is the column that carries the signal.
-#
-# HONEST LIMIT
-#   From a single pooled sample, "every plant heterozygous" (F1) and "a
-#   population at allele frequency 0.5" (F2 / seed-saved bulk) are not
-#   distinguishable. Only individual-plant genotyping resolves that.
-# ==============================================================================
+# 6. Sample states and confidence ----------------------------------------------
+# Eight states checked in a fixed order. Technical quality comes first, since
+# a failed sample can look like a mixture or a novel variety.
+# In maize, absolute diversity differs widely between inbreds, hybrids and
+# OPVs, so Diversity_Excess (relative to the assigned bin) carries the signal.
+# A single bulk cannot separate an F1 from a population at allele frequency 0.5.
 
+# Sample state for one row of the report
 assign_sample_state <- function(row, rules) {
 
   sep_clear   <- rules$separation_clear     %||% 0.30
@@ -508,13 +421,13 @@ assign_sample_state <- function(row, rules) {
 
   reasons <- character(0)
 
-  # --- 1. Technical quality ---------------------------------------------
+  # 1. Technical quality
   if (!is.na(row$QC_Flag) && row$QC_Flag != "OK") {
     return(list(state = "Poor quality / uninformative",
                 basis = paste0("QC_Flag=", row$QC_Flag)))
   }
 
-  # --- 2. Can the panel even resolve this call? -------------------------
+  # 2. Can the reference panel resolve this call?
   if (!is.na(row$Reference_Quality_Class) &&
       row$Reference_Quality_Class == "Unresolvable" &&
       !is.na(row$Match_Quality) && row$Match_Quality >= mq_clear) {
@@ -532,9 +445,8 @@ assign_sample_state <- function(row, rules) {
 
   all_failed <- !is.na(row$Tier) && row$Tier == "Tier 3"
 
-  # --- 3. Uniform heterozygous material --------------------------------
-  # Midway between two bins, the two-component model fits well, diversity is
-  # elevated, and the per-locus fractions are TIGHT around the fit.
+  # 3. Uniform heterozygous material: midway between two bins, good fit,
+  # elevated diversity and tight per-locus fractions
   if (!is.na(share) && share >= het_lo && share <= het_hi &&
       (is.na(offaxis) || offaxis < offaxis_hi) &&
       div_elevated &&
@@ -545,7 +457,7 @@ assign_sample_state <- function(row, rules) {
                                ", diversity excess=", round(row$Diversity_Excess, 3))))
   }
 
-  # --- 4. Balanced mixture ---------------------------------------------
+  # 4. Balanced mixture
   if (!is.na(share) && share >= share_bal && div_elevated &&
       (is.na(disp) || disp >= disp_hi)) {
     return(list(state = "Balanced mixture",
@@ -555,30 +467,29 @@ assign_sample_state <- function(row, rules) {
                                       paste0(", dispersion=", round(disp, 3), " (wide)")))))
   }
 
-  # --- 5. Predominant variety plus a minor component -------------------
+  # 5. Predominant variety with a minor component
   if (!is.na(share) && share >= share_lo && share < share_hi && div_elevated) {
     return(list(state = "Predominant + minor admixture",
                 basis = paste0("share=", round(share, 2),
                                ", diversity excess=", round(row$Diversity_Excess, 3))))
   }
 
-  # --- 6. Likely novel -------------------------------------------------
-  # Consistent identity, every pipeline beyond threshold, does NOT sit between
-  # two references, and no excess diversity.
+  # 6. Likely novel: consistent identity, all beyond threshold, not between two
+  # references and no excess diversity
   if (all_failed && (is.na(offaxis) || offaxis >= offaxis_hi) && !div_elevated) {
     return(list(state = "Likely novel",
                 basis = paste0("all pipelines fail; off-axis=",
                                ifelse(is.na(offaxis), "NA", round(offaxis, 2)))))
   }
 
-  # --- 7. Related but distinct -----------------------------------------
+  # 7. Related but distinct
   if (all_failed && !div_elevated) {
     return(list(state = "Related but distinct (seed-saved / selection)",
                 basis = paste0("fails threshold but separation=",
                                ifelse(is.na(row$Separation), "NA", round(row$Separation, 2)))))
   }
 
-  # --- 8. True-to-type -------------------------------------------------
+  # 8. True-to-type
   if (!is.na(row$Category) && row$Category == "Clear Match" &&
       (is.na(row$Separation) || row$Separation >= sep_clear) &&
       !div_elevated) {
@@ -592,7 +503,7 @@ assign_sample_state <- function(row, rules) {
 }
 
 
-# --- Confidence, and why a call was held back -------------------------------
+# Confidence level and the reason for any downgrade
 assign_confidence <- function(report, rules) {
 
   mq_clear <- rules$match_quality_clear %||% 0.60
@@ -634,21 +545,12 @@ assign_confidence <- function(report, rules) {
 }
 
 
-# ==============================================================================
-# SECTION 6: MIXTURE EVIDENCE FROM ALLELE FRACTIONS (count data only)
-# ==============================================================================
-# The distance geometry gives an indication of the second component's share for
-# every metric. Where genuine dosage information exists, this fits the model
-# directly and, crucially, measures the DISPERSION of the observed fractions
-# around the fit - the one statistic that separates uniform heterozygous
-# material from a physical mixture.
-#
-# For numeric 0/1/2 input the per-sample allele fraction is quantised to
-# {0, 0.5, 1}, so the dosage signal a mixture lives in has already been
-# discarded upstream. The share is still reported, flagged "coarse", and the
-# dispersion is left NA rather than fabricated.
-# ==============================================================================
+# 7. Mixture evidence (count data) ---------------------------------------------
+# Fits the two-component model to allele fractions and measures dispersion
+# around the fit. For numeric input the share is marked "coarse" and dispersion
+# is left NA.
 
+# Two-component fit and dispersion for each farmer sample
 compute_mixture_evidence <- function(report, counts_path, references_meta,
                                      data_format, cfg) {
 
@@ -679,7 +581,7 @@ compute_mixture_evidence <- function(report, counts_path, references_meta,
     shrink    = TRUE
   )
 
-  # Mean allele-fraction profile of each reference bin.
+  # Mean allele fraction profile of each reference bin
   bin_of <- setNames(references_meta$representative_label,
                      as.character(references_meta$short_name))
 
@@ -695,7 +597,7 @@ compute_mixture_evidence <- function(report, counts_path, references_meta,
 
   out <- blank
 
-  # Group by (bin1, bin2) so the informative locus mask is derived once per pair.
+  # Group by bin pair so the informative loci are found once per pair
   pair_key <- paste(report$Consensus_Label, report$Second_Component_Label, sep = "||")
   groups   <- split(seq_len(nrow(report)), pair_key)
 
@@ -727,7 +629,7 @@ compute_mixture_evidence <- function(report, counts_path, references_meta,
       out$Mixture_Fit_RMSE[i]  <- round(fit$rmse, 4)
       out$Mixture_Fit_Loci[i]  <- fit$n_loci
 
-      # Dispersion is only meaningful with real dosage information.
+      # Dispersion needs real read counts
       if (is_count_data(data_format)) {
         out$AF_Dispersion[i]            <- round(fit$dispersion, 4)
         out$Mixture_Evidence_Quality[i] <- if (is.na(fit$share)) "too few informative loci" else "quantitative"
@@ -744,19 +646,16 @@ compute_mixture_evidence <- function(report, counts_path, references_meta,
 }
 
 
-# ==============================================================================
-# SECTION 7: DIAGNOSTIC DENDROGRAMS
-# ==============================================================================
+# 8. Diagnostic dendrograms ----------------------------------------------------
 
+# Nei dendrogram of farmer samples with their references, labelled by call
 generate_diagnostic_dendrogram <- function(sample_ids, raw_counts, master_table,
                                            metadata_df, lookup_df, output_file,
                                            pipelines, config) {
 
   cat(paste("  - Generating dendrogram for", length(sample_ids), "samples...\n"))
 
-  # filtered_raw_counts.csv has a SINGLE leading index column (MarkerName), so
-  # only the first column is dropped when enumerating the sample columns.
-  # Dropping two columns here would silently discard the first reference sample.
+  # Only MarkerName comes before the sample columns
   all_cols <- colnames(raw_counts)[-1]
   target_cols <- as.character(sample_ids)
   target_cols <- target_cols[target_cols %in% colnames(raw_counts)]
@@ -767,8 +666,7 @@ generate_diagnostic_dendrogram <- function(sample_ids, raw_counts, master_table,
   ref_cols <- ref_cols[ref_cols %in% all_cols]
   cols_to_keep <- c(ref_cols, target_cols)
 
-  # Distance via the shared Nei implementation, so the dendrogram is on exactly
-  # the same scale as the scores that produced the tiers.
+  # Same Nei function as the scores, so the tree is on the same scale
   ref_sub <- raw_counts[seq(1, nrow(raw_counts), 2), cols_to_keep]
   alt_sub <- raw_counts[seq(2, nrow(raw_counts), 2), cols_to_keep]
 
@@ -814,11 +712,8 @@ generate_diagnostic_dendrogram <- function(sample_ids, raw_counts, master_table,
     if (lbl %in% target_cols) {
       row <- master_table[master_table$Farmer_Sample_ID == lbl, ]
 
-      # Categories where all contributing pipelines agree on the variety get a
-      # clean "sample -> label" tag. This set MUST stay in sync with
-      # calculate_tier(): the "(Provisional)" suffix was renamed to "(Weak)",
-      # and if this list were not updated with it, every agreed-but-weak sample
-      # would silently fall through to the conflict-string branch below.
+      # Categories where all contributing pipelines agree get a "sample -> label"
+      # tag. These names must match calculate_tier().
       if (nrow(row) == 1 &&
           row$Category %in% c("Clear Match", "Clear Match (Weak)", "Likely Novel")) {
         final_labels <- c(final_labels, paste0(lbl, " -> ", row$Consensus_Label))
@@ -882,17 +777,16 @@ generate_diagnostic_dendrogram <- function(sample_ids, raw_counts, master_table,
 }
 
 
-# ==============================================================================
-# SECTION 8: MAIN EXECUTION WRAPPER
-# ==============================================================================
+# 9. Run step 4 ----------------------------------------------------------------
 
+# Run step 4 from a config list
 run_classification <- function(config) {
 
   cat("========================================================\n")
   cat("--- STEP 4: CLASSIFICATION & SYNTHESIS ---\n")
   cat("========================================================\n")
 
-  # 1. Setup Directories
+  # Folders
   input_dir_scores <- file.path(config$output_dir, "03_Score_Calculation_Output")
   input_dir_thresh <- file.path(config$output_dir, "02_Threshold_Validation_Output")
   input_dir_counts <- file.path(config$output_dir, "01_Reference_Characterization_Output")
@@ -906,7 +800,7 @@ run_classification <- function(config) {
 
   rules <- config$state_rules %||% list()
 
-  # 2. Dynamic Pipeline Detection
+  # Pipelines with scores
   avail_files <- Sys.glob(file.path(input_dir_scores, "Raw_Scores_*.csv"))
   detect_pipes <- sub("^Raw_Scores_(.*)\\.csv$", "\\1", basename(avail_files))
 
@@ -918,7 +812,7 @@ run_classification <- function(config) {
   cat(paste("Pipelines to use:", paste(PIPELINES_TO_USE, collapse = ", "), "\n"))
   if (length(PIPELINES_TO_USE) == 0) stop("No pipelines available to classify.")
 
-  # 3. Load Data & Dictionaries
+  # Load data
   cat("\n--- Loading Data & Dictionaries ---\n")
 
   metadata_df <- read_csv_ids_as_character(config$metadata_file)
@@ -951,7 +845,7 @@ run_classification <- function(config) {
     sample_stats <- data.frame(Sample_ID = character())
   }
 
-  # Reference sample -> bin, needed for the mixture profiles.
+  # Reference sample to bin, for the mixture profiles
   references_meta <- metadata_df %>%
     filter(reference != "None") %>%
     select(short_name, reference_variety = reference) %>%
@@ -962,7 +856,7 @@ run_classification <- function(config) {
     group_by(representative_label) %>%
     summarise(Synonyms = paste(sort(unique(reference_variety)), collapse = " | "), .groups = "drop")
 
-  # 4. Per-pipeline scoring at bin level
+  # Bin-level scoring per pipeline
   cat("\n--- Applying Thresholds and Scoring at Bin Level ---\n")
 
   per_pipeline <- list()
@@ -996,8 +890,8 @@ run_classification <- function(config) {
       )
 
     } else {
-      # Fallback for an output directory produced before bin-level scores
-      # existed: use the 1-NN label as the bin and leave geometry NA.
+      # Older output folders without bin-level scores: use the 1-NN label and
+      # leave the geometry NA
       cat("      (Variety_Level_Scores not found; falling back to 1-NN scores)\n")
       raw <- read_csv_ids_as_character(file.path(input_dir_scores, paste0("Raw_Scores_", p, ".csv")))
       scored <- data.frame(
@@ -1030,7 +924,7 @@ run_classification <- function(config) {
 
     per_pipeline[[p]] <- scored
 
-    # The 1-NN view is retained verbatim so nothing that depended on it breaks.
+    # 1-NN columns
     raw <- read_csv_ids_as_character(file.path(input_dir_scores, paste0("Raw_Scores_", p, ".csv")))
     onenn_list[[p]] <- raw %>%
       select(Farmer_Sample_ID,
@@ -1047,16 +941,14 @@ run_classification <- function(config) {
 
   active <- names(per_pipeline)
 
-  # 5. Assemble one row per farmer sample
+  # One row per farmer sample
   cat("\n--- Calculating Consensus ---\n")
 
   samples <- sort(unique(master_long$Farmer_Sample_ID))
   report  <- data.frame(Farmer_Sample_ID = samples, stringsAsFactors = FALSE)
 
-  # Columns are written by explicit name, one pipeline at a time. The previous
-  # version derived the label and pass vectors from two independently pivoted
-  # frames and matched them by position, so their alignment depended on pivot
-  # column order rather than on the pipeline name.
+  # Columns are written by pipeline name, so labels and pass flags always line
+  # up
   for (p in active) {
 
     sp <- per_pipeline[[p]]
@@ -1099,9 +991,7 @@ run_classification <- function(config) {
   report$N_Pipelines_Contributing <- vapply(tier_list, function(x) as.integer(x$N_Pipelines_Contributing), integer(1))
   report$N_Pipelines_Agreeing     <- vapply(tier_list, function(x) as.integer(x$N_Pipelines_Agreeing), integer(1))
 
-  # --- Consensus-level metric summaries --------------------------------
-  # Restricted to the pipelines that chose the consensus bin. See Section 3b for
-  # why, and for what happens when there is no consensus bin at all.
+  # Consensus-level summaries (section 4)
   geom <- summarise_consensus_geometry(report, active, report$Consensus_Label)
 
   report$Match_Quality          <- geom$Match_Quality
@@ -1114,7 +1004,7 @@ run_classification <- function(config) {
              " (", sum(!is.na(geom$Separation)), " of ", nrow(report),
              " samples have a consensus bin to measure against).\n"))
 
-  # 6. Diversity, its excess, reference quality and QC
+  # Diversity, reference quality and QC
   cat("\n--- Merging Diversity, Reference Quality and QC ---\n")
 
   keep_stats <- intersect(
@@ -1130,9 +1020,7 @@ run_classification <- function(config) {
 
   if (!("QC_Flag" %in% colnames(report))) report$QC_Flag <- NA_character_
 
-  # Absolute diversity is close to uninterpretable across maize material types.
-  # The excess over the ASSIGNED bin's own reference distribution is what
-  # carries the signal, and it self-calibrates across crops.
+  # Diversity relative to the assigned bin's references
   if (!is.null(diversity_ref)) {
     report <- report %>%
       left_join(
@@ -1157,7 +1045,7 @@ run_classification <- function(config) {
     report$Diversity_Vs_Ref_Range   <- NA_character_
   }
 
-  # Reference panel quality for the assigned bin.
+  # Reference panel quality for the assigned bin
   if (!is.null(signatures_df) && "Reference_Quality_Class" %in% colnames(signatures_df)) {
 
     primary_metric <- if ("Nei" %in% active) "Nei" else active[1]
@@ -1186,7 +1074,7 @@ run_classification <- function(config) {
     report$Threshold_Basis_Source     <- NA_character_
   }
 
-  # Synonyms for the consensus and for each pipeline's own call.
+  # Synonyms for the consensus and for each pipeline's call
   report <- report %>%
     left_join(synonym_dict, by = c("Consensus_Label" = "representative_label")) %>%
     rename(Consensus_Synonyms = Synonyms)
@@ -1199,7 +1087,7 @@ run_classification <- function(config) {
       rename(!!sym(syn_col) := Synonyms)
   }
 
-  # 7. Mixture evidence
+  # Mixture evidence
   report <- compute_mixture_evidence(
     report,
     file.path(input_dir_counts, "filtered_raw_counts.csv"),
@@ -1208,7 +1096,7 @@ run_classification <- function(config) {
     config$mixture %||% list()
   )
 
-  # 8. Sample state and confidence
+  # Sample states and confidence
   cat("\n--- Assigning Sample States ---\n")
 
   states <- lapply(seq_len(nrow(report)), function(i) assign_sample_state(report[i, ], rules))
@@ -1224,10 +1112,10 @@ run_classification <- function(config) {
   write.csv(final_report, file.path(output_dir, "Final_Comprehensive_Report.csv"), row.names = FALSE)
   cat("\n  - Final_Comprehensive_Report.csv saved.\n")
 
-  # 9. Visualizations
+  # Plots
   cat("\n--- Generating Visualizations ---\n")
 
-  # A. Pipeline Health
+  # A. Pipeline summary
   pipeline_stats_list <- list()
   for (p in active) {
     col_pass   <- paste0("Pass_", p)
@@ -1254,7 +1142,7 @@ run_classification <- function(config) {
   write.csv(bind_rows(pipeline_stats_list),
             file.path(output_dir, "Summary_Pipeline_Metrics.csv"), row.names = FALSE)
 
-  # B. Quality Stack (styling unchanged)
+  # B. Quality stack
   plot_data_list <- list()
   for (p in active) {
     col_pass   <- paste0("Pass_", p)
@@ -1281,7 +1169,7 @@ run_classification <- function(config) {
 
   ggsave(file.path(output_dir, "Plot_Pipeline_Assignment_Metrics.png"), p_stack, width = 8, height = 6)
 
-  # C. Consensus Tiers (styling unchanged, with a ramp guard for >9 categories)
+  # C. Consensus tiers
   n_cat <- length(unique(final_report$Category))
   cat_fill <- if (n_cat <= 9) {
     scale_fill_brewer(palette = "Set1")
@@ -1298,7 +1186,7 @@ run_classification <- function(config) {
 
   ggsave(file.path(output_dir, "Plot_Consensus_Tiers.png"), p_tiers, width = 8, height = 6)
 
-  # D. Sample states by confidence (new)
+  # D. Sample states by confidence
   n_state <- length(unique(final_report$Sample_State))
   state_fill <- if (n_state <= 8) {
     scale_fill_brewer(palette = "Dark2")
@@ -1314,7 +1202,7 @@ run_classification <- function(config) {
 
   ggsave(file.path(output_dir, "Plot_Sample_States.png"), p_states, width = 9, height = 6)
 
-  # 10. Diagnostic Dendrograms
+  # Diagnostic dendrograms
   cat("\n--- Generating Dendrograms ---\n")
   counts_file <- file.path(input_dir_counts, "filtered_raw_counts.csv")
 
@@ -1339,9 +1227,7 @@ run_classification <- function(config) {
 }
 
 
-# ==============================================================================
-# INTERACTIVE TESTING / DEBUGGING
-# ==============================================================================
+# Manual run -------------------------------------------------------------------
 if (FALSE) {
   if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
