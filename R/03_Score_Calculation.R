@@ -10,8 +10,10 @@
 #   3. Diagnostics for the threshold review
 #   4. Run step 3
 #
-# Every distance depends only on the two samples being compared, so the
-# reference-to-reference distances here match those from step 1.
+# Nei and allele fraction distances depend only on the two samples compared, so
+# reference-to-reference distances here match those from step 1. IBS can differ
+# slightly, because snpgdsIBS() drops loci that are monomorphic among the
+# samples it is given (see docs/methods.md).
 # ==============================================================================
 
 
