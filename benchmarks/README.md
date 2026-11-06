@@ -36,6 +36,7 @@ From the repository root:
 
 ```
 Rscript benchmarks/run_benchmark.R benchmarks/configs/synthetic_counts.yml out/synthetic_counts
+Rscript benchmarks/run_all.R out benchmarks/baseline   # every benchmark, compared with a baseline
 ```
 
 Each benchmark config has its thresholds fixed, so the run does not pause.
@@ -44,11 +45,13 @@ minute.
 
 ## Checking a change
 
-1. Produce the baseline from the code before the change (the `baseline-v8`
-   tag holds the original version 8 code):
+1. Produce the baseline from the code before the change. Two tags are
+   kept: `baseline-v8` is the original version 8 code, and `baseline-2` is
+   the current reference (after the label-check fix and the metadata
+   changes, which altered the label-check columns and explorer outputs).
 
    ```
-   git worktree add ../baseline baseline-v8
+   git worktree add ../baseline baseline-2
    cd ../baseline
    Rscript benchmarks/run_benchmark.R benchmarks/configs/synthetic_counts.yml ../base_out/synthetic_counts
    ```
