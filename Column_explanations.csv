@@ -1,0 +1,25 @@
+Position,Column,Meaning
+1,Farmer_Sample_ID,Sample identifier
+2,Consensus_Label,The reference BIN the sample was assigned to. A bin is a group of references that pool under the same variety name or lack distinctiveness. These get a unified representative name. 'None' means the pipelines did not reach agreement.
+3,Consensus_Reference_Type,Variety type
+4,Consensus_Synonyms,"Names reference varieties inside the assigned bin, pipe-separated. If several names appear, the panel cannot distinguish "
+5,Tier,Confidence grouping. Tier 1 all pipelines agree on the bin; Tier 2 a majority agree; Tier 3 all agree but nearest is too distant (possible variety absent from the panel); Tier 4 no agreement.
+6,Category,Granular expansion of Tier. The Weak marks the lower-confidence variant of the same outcome.
+7,N_Pipelines_Agreeing,How many of the retained pipelines chose the consensus variety
+8,Best_Next_Gap,"How much closer the sample is to its assigned variety label than to the next-best, expressed as a fraction of how far apart those two bins are. 0 means the sample is equidistant and the assignment could have gone either way. 1 means it sits essentially on the assigned bin."
+9,Next_Best_Label,The second-closest reference 
+10,Next_Best_Proportion,"Hypothesis that If the sample were a mixture of the assigned variety and the next-best , this is the estimated fraction coming from the next-best . 0 means pure to assigned var; 0.5 means an even mix."
+11,Label_Allele_Fraction,Best reference  to the Allele_Fraction
+12,Label_Nei,Best reference  to the Nei
+13,Label_maize_DAP,Best reference  to maize_DAP 
+14,Score_Allele_Fraction,Genetic distance from the sample to the ref variety using Allele_Fraction. Computed as the MEDIAN distance across all reference samples in the variety bin.
+15,Score_Nei,Genetic distance from the sample to the ref variety using Nei. Computed as the MEDIAN distance across all reference samples in the variety bin.
+16,Score_maize_DAP,Genetic distance from the sample to the ref variety using DAP. Computed as the MEDIAN distance across all reference samples in the variety bin.
+17,Pass_Allele_Fraction,Within threshold Allele Fraction
+18,Pass_Nei,Within threshold Nei
+19,Pass_maize_DAP,Within threshold DAP
+20,Adjusted_Ho,Heterozygosity measured as the probability that two randomly drawn alleles at a random marker differ. Reflectswithin-sample allelic diversity
+21,Heterozygosity_Ho,Observed heterozygosity
+22,Call_Rate,Fraction of retained markers with data for this sample
+23,QC_Flag,Technical quality
+24,N_Reference_Samples_Backing_Label,How many reference samples support the assigned variety

@@ -1,0 +1,24 @@
+# Local run configuration (holds machine-specific paths)
+config.yml
+*.bak
+
+# Data and results
+data/
+*_output*/
+output/
+out/
+benchmarks/baseline/
+benchmarks/local/
+
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# Office files and OS clutter
+*.docx
+*.pptx
+~$*
+.DS_Store
+Thumbs.db
