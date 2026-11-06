@@ -46,20 +46,7 @@
 
 install_and_load_validation_packages <- function() {
   cat("--- Loading packages ---\n")
-  required_packages <- c("tidyverse", "reshape2", "SNPRelate", "ggplot2")
-
-  for (pkg in required_packages) {
-    if (!require(pkg, character.only = TRUE)) {
-      if (pkg == "SNPRelate") {
-        if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
-        BiocManager::install("SNPRelate")
-        library(pkg, character.only = TRUE)
-      } else {
-        install.packages(pkg)
-        library(pkg, character.only = TRUE)
-      }
-    }
-  }
+  load_packages(c("tidyverse", "reshape2", "SNPRelate", "ggplot2"))
 }
 
 
@@ -605,7 +592,7 @@ run_threshold_validation <- function(config) {
 # DEBUGGING / MANUAL RUN
 # =============================================================================
 if (FALSE) {
-  if (!require("yaml")) install.packages("yaml")
+  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
   source("R/00_distance_functions.R")
   run_threshold_validation(config)

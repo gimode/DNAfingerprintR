@@ -32,31 +32,7 @@
 
 install_and_load_packages <- function() {
   cat("--- Loading packages ---\n")
-
-  required_packages <- c(
-    "tidyverse", "snpReady", "RColorBrewer",
-    "ape", "dendextend", "reshape2",
-    "SNPRelate", "ggplot2", "ggrepel"
-  )
-
-  for (pkg in required_packages) {
-    if (!require(pkg, character.only = TRUE)) {
-
-      # SNPRelate is a Bioconductor package and cannot be installed via
-      # install.packages(). Route it through BiocManager so that a clean
-      # machine can bootstrap this dependency (mirrors scripts 02 and 03).
-      if (pkg == "SNPRelate") {
-        if (!requireNamespace("BiocManager", quietly = TRUE)) {
-          install.packages("BiocManager")
-        }
-        BiocManager::install("SNPRelate")
-        library(pkg, character.only = TRUE)
-      } else {
-        install.packages(pkg)
-        library(pkg, character.only = TRUE)
-      }
-    }
-  }
+  load_packages(c("tidyverse", "snpReady", "RColorBrewer", "dendextend", "reshape2", "SNPRelate", "ggplot2"))
 }
 
 
@@ -1951,7 +1927,7 @@ run_reference_characterization <- function(config) {
 # INTERACTIVE TESTING / DEBUGGING
 # =============================================================================
 if (FALSE) {
-  if (!require("yaml")) install.packages("yaml")
+  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
   source("R/00_distance_functions.R")
   run_reference_characterization(config)

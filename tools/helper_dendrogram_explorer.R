@@ -24,7 +24,7 @@
 #
 # USAGE
 # -----
-#   source("helper_dendrogram_explorer.R")
+#   source("tools/helper_dendrogram_explorer.R")
 #   explore_reference_dendrogram()             # uses config.yml
 #
 # Non-interactive sessions simply write the suggested decisions and the plots.
@@ -293,7 +293,7 @@ explore_reference_dendrogram <- function(config = NULL,
                                         class_override_file = NULL) {
 
   if (is.null(config)) {
-    if (!require("yaml")) install.packages("yaml")
+    if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
     config <- yaml::read_yaml("config.yml")
   }
 
@@ -514,6 +514,6 @@ explore_reference_dendrogram <- function(config = NULL,
 # MANUAL RUN
 # ==============================================================================
 if (FALSE) {
-  source("helper_dendrogram_explorer.R")
+  source("tools/helper_dendrogram_explorer.R")
   explore_reference_dendrogram()
 }

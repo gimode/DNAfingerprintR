@@ -1,0 +1,139 @@
+# ==============================================================================
+# Pipeline configuration
+# Copy this file to config.yml and edit the paths. Settings in sections 5-13
+# can usually stay at their defaults. See docs/HOWTO.md for details.
+# ==============================================================================
+
+# --- 0. Run control -----------------------------------------------------------
+# run_mode: "full", "curation_only" (steps 1-2) or "assignment_only" (steps 3-4)
+run_mode: "full"
+
+# Set to true to recompute steps 1-3 even if their outputs already exist
+force_recalculate: false
+
+
+# --- 1. File paths ------------------------------------------------------------
+metadata_file: "data/my_project/metadata.csv"
+input_file:    "data/my_project/counts.csv"
+output_dir:    "output/my_project"
+
+# Optional distances computed outside the pipeline. Each matching file becomes
+# an extra pipeline named after the file, minus the "external_" prefix.
+external_pattern: "data/my_project/external_*.csv"
+
+
+# --- 2. Data format -----------------------------------------------------------
+# "counts" (DArT two-row counts), "numeric_standard" (0/1/2) or
+# "numeric_dart" (0/2/1). Allele Fraction needs read depth and is skipped for
+# the numeric formats.
+data_format: "counts"
+
+
+# --- 3. Pipelines -------------------------------------------------------------
+# Add the names of any external pipelines here
+pipelines: ["Nei", "Allele_Fraction", "IBS"]
+
+
+# --- 4. Thresholds ------------------------------------------------------------
+# Leave blank for the first run. The pipeline pauses after step 3 and writes
+# Threshold_Decision_Table.csv; enter a value for every pipeline, then run again.
+# Accepted values: a number, "median", "permissive", "calibrated", "per_variety"
+thresholds:
+  # Nei:             0.05
+  # Allele_Fraction: 0.10
+  # IBS:             0.08
+
+
+# --- 4b. Threshold decision support -------------------------------------------
+threshold_support:
+  target_fpr: 0.03                            # share of unrelated pairs accepted
+  fpr_grid: [0.005, 0.01, 0.02, 0.03, 0.05]
+  exclude_nearest_neighbour: false
+  per_variety_diagnostic: true
+  always: false                               # true = build the table on every run
+
+  # Optional check against the purported variety. List sources whose labels
+  # are reliable, chosen before looking at any agreement rates.
+  # trusted_sources: ["Seed company"]
+
+  # Name pairs to count as "Similar" rather than "Different"
+  # similar_families:
+  #   - ["VARIETY_A", "VARIETY_A_PRIME"]
+
+
+# --- 5. Reference grouping and QC ---------------------------------------------
+ref_names_with_reps: "reference"    # metadata column that groups replicates
+qc_call_rate: 0.8                   # minimum marker call rate
+qc_sweep_sample: 0.6                # minimum sample call rate
+qc_maf: 0.01                        # minimum minor allele frequency
+initial_synonym_threshold: 0.01     # Nei cut height for synonym proposals
+
+
+# --- 6. Distances -------------------------------------------------------------
+distance:
+  min_pair_overlap: 0.30            # share of loci a pair must have in common
+  af_min_depth: 5                   # minimum depth for Allele Fraction
+  af_shrinkage: true                # (alt + 0.5) / (depth + 1)
+  geno_min_depth: 0                 # 0 = no depth filter when calling genotypes
+
+
+# --- 7. Within-sample diversity -----------------------------------------------
+diversity:
+  min_depth: 2
+
+
+# --- 8. Per-sample QC flags (fractions of the panel median) --------------------
+qc_flags:
+  min_call_rate_frac: 0.75
+  min_depth_frac: 0.40
+  min_loci_frac: 0.60
+
+
+# --- 9. Reference signatures --------------------------------------------------
+signature:
+  ucl_quantile: 0.9
+  shrinkage_k: 3                    # weight on a bin's own value = n / (n + k)
+  neighbour_cap_alpha: 0.5          # threshold <= alpha x distance to nearest bin
+  min_reps_for_own: 3
+  resolvable_ratio: 2.0
+  marginal_ratio: 1.2
+
+
+# --- 10. Curation and synonym detection ---------------------------------------
+curation:
+  interactive_curation: false
+  decision_file: "data/my_project/Synonym_Decisions.csv"
+  n_bootstrap: 50                   # 0 skips bootstrap support
+  impurity_multiple: 2.0
+  min_samples_for_verdict: 3
+  min_samples_for_split: 4
+  R_probable: 0.60
+  R_ambiguous: 0.80
+  R_distinct: 0.95
+  interleaving_strong: 0.25
+
+
+# --- 11. Assignment -----------------------------------------------------------
+assignment:
+  variety_aggregation: "median"     # "median", "mean" or "min"
+
+
+# --- 12. Mixture evidence (count data only) -----------------------------------
+mixture:
+  mixture_min_locus_diff: 0.5
+  mixture_min_loci: 30
+  mixture_min_depth: 2
+
+
+# --- 13. Sample state rules ---------------------------------------------------
+state_rules:
+  separation_clear: 0.30
+  match_quality_clear: 0.60
+  diversity_tolerance: 0.02
+  share_minor_low: 0.10
+  share_minor_high: 0.35
+  share_balanced: 0.35
+  share_het_low: 0.40
+  share_het_high: 0.60
+  offaxis_high: 0.50
+  dispersion_high: 0.12

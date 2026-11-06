@@ -41,17 +41,7 @@
 
 install_and_load_classification_packages <- function() {
   cat("--- Loading packages ---\n")
-  required_packages <- c(
-    "tidyverse", "mclust", "ggplot2", "ggrepel",
-    "UpSetR", "ape", "dendextend", "RColorBrewer", "knitr"
-  )
-
-  for (pkg in required_packages) {
-    if (!require(pkg, character.only = TRUE)) {
-      install.packages(pkg)
-      library(pkg, character.only = TRUE)
-    }
-  }
+  load_packages(c("tidyverse", "ggplot2", "dendextend", "RColorBrewer"))
 }
 
 
@@ -1354,7 +1344,7 @@ run_classification <- function(config) {
 # INTERACTIVE TESTING / DEBUGGING
 # ==============================================================================
 if (FALSE) {
-  if (!require("yaml")) install.packages("yaml")
+  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
   source("R/00_distance_functions.R")
   run_classification(config)

@@ -65,6 +65,17 @@ PIPELINE_VERSION <- "2.0.0"
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 
+# Attach packages, stopping with one clear message if any are missing
+load_packages <- function(pkgs) {
+  missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing) > 0) {
+    stop("Missing packages: ", paste(missing, collapse = ", "),
+         ". Run source(\"tools/install_packages.R\") first.", call. = FALSE)
+  }
+  for (pkg in pkgs) library(pkg, character.only = TRUE)
+}
+
+
 # --- Reading CSVs without destroying identifiers ----------------------------
 # read.csv() type-converts, so a column of purely numeric sample names such as
 # "6865" is silently returned as <integer>. Two failure modes follow:

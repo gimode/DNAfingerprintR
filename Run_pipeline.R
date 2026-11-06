@@ -40,7 +40,7 @@ stop_quietly <- function(msg = NULL) {
 }
 
 # --- 1. Environment Setup ---
-if (!require("yaml")) install.packages("yaml")
+if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
 config <- yaml::read_yaml("config.yml")
 
 # Dynamically source the pipeline scripts from the 'R' subfolder.

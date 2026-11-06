@@ -16,7 +16,7 @@
 #
 # HOW TO USE
 #   1. Set the three values below.
-#   2. From the project root:  source("posthoc_thresholds.R")
+#   2. From the project root:  source("tools/posthoc_thresholds.R")
 # ==============================================================================
 
 
@@ -42,7 +42,7 @@ POSTHOC_TARGET_FPR <- NULL
 # SECTION 2: RUN
 # ==============================================================================
 
-if (!requireNamespace("yaml", quietly = TRUE)) install.packages("yaml")
+if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
 
 config <- yaml::read_yaml(POSTHOC_CONFIG)
 
