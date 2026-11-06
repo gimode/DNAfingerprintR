@@ -54,9 +54,33 @@ yaml::write_yaml(cfg, file.path(work, "config.yml"))
 # Keep a copy of the exact config next to the outputs
 yaml::write_yaml(cfg, file.path(out_dir, "benchmark_config_used.yml"))
 
+# Helper tools sit in tools/ (or at the root in older versions). They expect to
+# run from the project root, so they are copied next to Run_pipeline.R.
+find_tool <- function(name) {
+  p <- c(file.path(repo_root, "tools", name), file.path(repo_root, name))
+  p[file.exists(p)][1]
+}
+handover_src <- find_tool("handover_preprocessing.R")
+explorer_src <- find_tool("helper_dendrogram_explorer.R")
+for (f in c(handover_src, explorer_src)) if (!is.na(f)) file.copy(f, work)
+
 started <- Sys.time()
 setwd(work)
 source("Run_pipeline.R", echo = FALSE)
+
+if (!is.na(handover_src)) {
+  source(basename(handover_src))
+  run_handover_preprocessing(config)
+}
+if (!is.na(explorer_src)) {
+  source(basename(explorer_src))
+  # The explorer writes a proposed decision file to curation$decision_file.
+  # Redirect it so a benchmark never overwrites real breeder decisions.
+  explorer_cfg <- config
+  explorer_cfg$curation$decision_file <- file.path(
+    out_dir, "Curation_Explorer_Output", "Synonym_Decisions_proposed.csv")
+  explore_reference_dendrogram(explorer_cfg)
+}
 setwd(repo_root)
 
 # Package versions matter: the IBS distances come from SNPRelate, so a

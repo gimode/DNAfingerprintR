@@ -26,7 +26,7 @@ threshold_support:
   - 0.05
   exclude_nearest_neighbour: no
   per_variety_diagnostic: yes
-  always: no
+  always: yes
   trusted_sources:
   - Inhouse_company
   - Agro-input dealer

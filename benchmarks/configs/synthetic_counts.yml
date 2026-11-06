@@ -29,7 +29,7 @@ threshold_support:
   - 0.05
   exclude_nearest_neighbour: no
   per_variety_diagnostic: yes
-  always: no
+  always: yes
   trusted_sources: Seed company
   similar_families:
   - - INB01
