@@ -44,6 +44,17 @@ thresholds:
   # IBS:             0.08
 
 
+# --- 3b. Optional settings for names and columns ------------------------------
+# Short names for pipelines in plot labels (Allele_Fraction is shown as AF)
+# pipeline_labels:
+#   maize_DAP_HH: "DAP"
+
+# Metadata columns used by the label check, if yours are named differently
+metadata_columns:
+  purported_variety: "purported_variety"
+  source: "source"
+
+
 # --- 4b. Threshold decision support -------------------------------------------
 threshold_support:
   target_fpr: 0.03                            # share of unrelated pairs accepted

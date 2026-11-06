@@ -8,6 +8,8 @@ metadata_file: benchmarks/local/maize_ss/6865_y_11875_L5_corrected_metadata.csv
 input_file: benchmarks/local/maize_ss/6865_y_11875_L5_corrected_counts.csv
 external_pattern: benchmarks/local/maize_ss/external_*.csv
 data_format: counts
+metadata_columns:
+  purported_variety: purpoted_variety
 pipelines:
 - Allele_Fraction
 - Nei

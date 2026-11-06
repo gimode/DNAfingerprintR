@@ -65,6 +65,14 @@ PIPELINE_VERSION <- "2.0.0"
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 
+# Short pipeline name for plot labels: Allele_Fraction becomes AF, and any
+# name can be shortened through 'pipeline_labels' in config.yml
+pipeline_display_name <- function(p, config = NULL) {
+  labels <- c(unlist(config$pipeline_labels), Allele_Fraction = "AF")
+  if (p %in% names(labels)) labels[[p]] else p
+}
+
+
 # Attach packages, stopping with one clear message if any are missing
 load_packages <- function(pkgs) {
   missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]

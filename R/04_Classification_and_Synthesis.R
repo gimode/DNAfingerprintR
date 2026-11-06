@@ -830,8 +830,7 @@ generate_diagnostic_dendrogram <- function(sample_ids, raw_counts, master_table,
             if (col_name %in% names(row)) {
               assigned <- row[[col_name]]
               if (!is.na(assigned)) {
-                p_short <- ifelse(p == "Allele_Fraction", "AF", p)
-                p_short <- gsub("_HH", "", p_short)
+                p_short <- pipeline_display_name(p, config)
                 pl_labels <- rbind(pl_labels, data.frame(Pipe = p_short, Var = assigned))
               }
             }

@@ -328,16 +328,25 @@ run_threshold_decision_support <- function(config) {
     meta <- read.csv(config$metadata_file, stringsAsFactors = FALSE,
                      colClasses = c(short_name = "character"))
 
-    has_cols <- all(c("short_name", "source", "purpoted_variety") %in% names(meta))
+    mcols         <- config$metadata_columns
+    purported_col <- if (is.null(mcols$purported_variety)) "purported_variety" else mcols$purported_variety
+    source_col    <- if (is.null(mcols$source)) "source" else mcols$source
 
-    if (has_cols) {
+    missing_cols <- setdiff(c("short_name", source_col, purported_col), names(meta))
+    if (length(missing_cols) > 0) {
+      message("label check: metadata has no column ",
+              paste0("'", missing_cols, "'", collapse = ", "),
+              " (see metadata_columns in config.yml)")
+    }
+
+    if (length(missing_cols) == 0) {
       meta <- meta[!duplicated(meta$short_name), ]
       idx  <- match(sample_ids, meta$short_name)
 
-      agreement <- tds_classify_purported(meta$purpoted_variety[idx], consensus,
+      agreement <- tds_classify_purported(meta[[purported_col]][idx], consensus,
                                           similar_families, no_consensus)
       in_check  <- !is.na(idx) &
-                   meta$source[idx] %in% trusted_sources &
+                   meta[[source_col]][idx] %in% trusted_sources &
                    !is.na(agreement)
 
       if (sum(in_check) >= 30) {

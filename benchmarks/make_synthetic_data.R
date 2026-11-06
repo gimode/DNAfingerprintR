@@ -311,9 +311,6 @@ claimed <- vapply(seq_len(n_sample), function(i) {
 }, character(1))
 
 meta$purported_variety <- claimed
-# The current code reads the misspelt column name. Both are written until that
-# is fixed, so the label check runs on the baseline too.
-meta$purpoted_variety  <- claimed
 
 write.csv(meta, file.path(out_dir, "synthetic_metadata.csv"), row.names = FALSE)
 
