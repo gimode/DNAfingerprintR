@@ -1,49 +1,30 @@
-# =============================================================================
-# SCRIPT: 03_Score_Calculation.R
-# =============================================================================
-# Author: Bioinformatics Analyst
+# ==============================================================================
+# Title:       Score calculation (step 3)
+# Author:      Davis Gimode
+# Description: This script measures every farmer sample against the reference
+#              panel with each pipeline and prepares the threshold review.
 #
-# Description:
-# 1. Calculates within-sample allelic diversity for QA/QC of all samples.
-# 2. Runs the assignment pipelines (IBS, Nei, AF, external) for farmer samples.
-# 3. Aggregates farmer scores to representative-label level.
-# 4. Generates the pre-classification diagnostic plot and a threshold decision
-#    sheet for the manual review pause.
+# Workflow:
+#   1. Load libraries and data
+#   2. Assignment pipelines (IBS, Nei, Allele Fraction, external)
+#   3. Diagnostics for the threshold review
+#   4. Run step 3
 #
-# WHAT CHANGED IN THIS ITERATION
-# ------------------------------
-# - All distances come from R/00_distance_functions.R. IBS runs on the
-#   UN-IMPUTED genotype matrix; Allele Fraction differences allele FRACTIONS
-#   rather than raw counts.
-# - Heterozygosity is replaced by a depth-unbiased diversity estimator. The old
-#   called-Ho column is retained under its original name for continuity.
-# - Variety-level (bin-level) scores are emitted alongside the 1-NN scores.
-#   Assignment to a single nearest reference SAMPLE let one poor replicate
-#   capture a call and broke ties on column order.
-# - A threshold decision sheet is written so the manual pause is informed by
-#   error rates rather than by eye alone.
-#
-# SCALE CONSISTENCY NOTE
-# ----------------------
-# Every metric here is pair-local: the distance between two samples depends only
-# on those two samples, with no panel-level normalisation. The
-# reference-to-reference block of the matrices computed here is therefore
-# identical to the reference-only matrices computed in script 01, which is what
-# makes farmer scores directly comparable to reference-derived thresholds.
-# =============================================================================
+# Every distance depends only on the two samples being compared, so the
+# reference-to-reference distances here match those from step 1.
+# ==============================================================================
 
 
-# =============================================================================
-# SECTION 1: LIBRARIES & HELPER FUNCTIONS
-# =============================================================================
+# 1. Load libraries and data ---------------------------------------------------
 
+# Attach the packages used in step 3
 install_and_load_scoring_packages <- function() {
   cat("--- Loading packages ---\n")
   load_packages(c("tidyverse", "reshape2", "SNPRelate", "ggplot2"))
 }
 
 
-# --- Helper: Load Data ---
+# Load the filtered data, lookup table and metadata written by step 1
 load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NULL) {
   cat("--- Step 1: Loading clean data from Phase 1 ---\n")
 
@@ -56,10 +37,7 @@ load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NUL
 
   filtered_imputed_genotypes <- read_matrix_ids_as_character(genotypes_path)
 
-  # The un-imputed matrix is what IBS uses. Mean imputation pulls every sample
-  # toward the panel mean, which shrank IBS distances while the missingness
-  # handling in Nei inflated them - so the two metrics disagreed for technical
-  # rather than biological reasons, and the consensus logic read that as signal.
+  # IBS uses the un-imputed matrix
   if (file.exists(uncalled_path)) {
     filtered_genotypes_uncalled <- read_matrix_ids_as_character(uncalled_path)
   } else {
@@ -71,7 +49,7 @@ load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NUL
   ref_lookup_table    <- read_csv_ids_as_character(lookup_path)
   metadata            <- read_csv_ids_as_character(metadata_file)
 
-  # Swap the reference column if specified in config
+  # Use the replicate grouping column from config as 'reference'
   if (!is.null(rep_col) && rep_col %in% colnames(metadata)) {
     metadata$reference <- metadata[[rep_col]]
   }
@@ -122,7 +100,7 @@ load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NUL
 }
 
 
-# --- Helper: Calculate Scores (1-NN, retained unchanged) ---
+# Nearest single reference sample for one farmer sample (1-NN)
 calculate_scores_simplified <- function(dissimilarity_vector, ref_info_df, synonym_map_df) {
 
   valid_scores <- dissimilarity_vector[!is.na(dissimilarity_vector)]
@@ -151,7 +129,7 @@ calculate_scores_simplified <- function(dissimilarity_vector, ref_info_df, synon
 }
 
 
-# --- Helper: Save Matrix ---
+# Save a farmer x reference matrix in long format
 save_long_format_matrix <- function(matrix_to_save, file_path, row_name, col_name, value_name,
                                     ref_info_df, synonym_map_df) {
 
@@ -175,10 +153,8 @@ save_long_format_matrix <- function(matrix_to_save, file_path, row_name, col_nam
 }
 
 
-# --- Helper: Save bin-level scores -----------------------------------------
-# This is the file script 04 consumes for best / second-best. Aggregating to the
-# bin with a MEDIAN across its reference samples is robust to one bad replicate,
-# and the bin is the unit that classification actually reports.
+# Save bin-level scores (median over each bin's reference samples). Step 4
+# reads these for the best and second-best match.
 save_variety_level_scores <- function(farmer_vs_ref, label_map, file_path, agg_fun = "median") {
 
   if (nrow(farmer_vs_ref) == 0 || ncol(farmer_vs_ref) == 0) return(NULL)
@@ -199,11 +175,9 @@ save_variety_level_scores <- function(farmer_vs_ref, label_map, file_path, agg_f
 }
 
 
-# =============================================================================
-# SECTION 2: ASSIGNMENT PIPELINES
-# =============================================================================
+# 2. Assignment pipelines ------------------------------------------------------
 
-# --- Shared tail: 1-NN scores, long matrix, bin-level scores ---------------
+# Shared ending for every pipeline: long matrix, bin-level scores, 1-NN scores
 finish_pipeline <- function(farmer_vs_ref, data_list, output_dir, p_name,
                             value_name, agg_fun) {
 
@@ -231,7 +205,7 @@ finish_pipeline <- function(farmer_vs_ref, data_list, output_dir, p_name,
 }
 
 
-# --- Pipeline: IBS ---
+# IBS pipeline
 run_ibs_pipeline <- function(data_list, output_dir, config) {
   cat("\n--- Running IBS Pipeline ---\n")
 
@@ -252,7 +226,7 @@ run_ibs_pipeline <- function(data_list, output_dir, config) {
 }
 
 
-# --- Pipeline: Nei ---
+# Nei pipeline
 run_nei_pipeline <- function(data_list, output_dir, config) {
   cat("\n--- Running Nei's Distance Pipeline ---\n")
 
@@ -272,7 +246,7 @@ run_nei_pipeline <- function(data_list, output_dir, config) {
 }
 
 
-# --- Pipeline: Allele Fraction ---
+# Allele Fraction pipeline
 run_af_pipeline <- function(data_list, output_dir, config) {
   cat("\n--- Running Allele Fraction Pipeline ---\n")
 
@@ -297,13 +271,8 @@ run_af_pipeline <- function(data_list, output_dir, config) {
 }
 
 
-# --- Pipeline: External ---
-# Behaviour is unchanged: any data/external_*.csv supplying a farmer-by-
-# reference distance is ingested and scored exactly as before. Bin-level scores
-# are now produced for it too, so external pipelines participate fully in the
-# consensus. A reference-by-reference block, if the file happens to contain one,
-# is harvested separately in script 01; its absence is not an error and only
-# leaves the geometry columns empty for that pipeline.
+# External pipelines: each file matching external_pattern supplies farmer-by-
+# reference distances and is scored like the built-in pipelines
 run_external_pipelines <- function(data_list, output_dir, file_pattern, config) {
   cat("\n--- Scanning for External Pipelines ---\n")
   external_files <- Sys.glob(file_pattern)
@@ -365,12 +334,10 @@ run_external_pipelines <- function(data_list, output_dir, file_pattern, config) 
 }
 
 
-# =============================================================================
-# SECTION 3: DIAGNOSTICS FOR THE MANUAL PAUSE
-# =============================================================================
+# 3. Diagnostics for the threshold review --------------------------------------
 
-# --- Farmer vs reference distributions -------------------------------------
-# Filename is a cache sentinel in Run_pipeline.R and must not change.
+# Farmer vs reference distance distributions. Run_pipeline.R checks for this
+# filename.
 generate_distribution_plot <- function(scores_dir, thresholds_dir) {
   cat("\n  - Generating Farmer vs. Reference Distribution Plot...\n")
 
@@ -406,7 +373,7 @@ generate_distribution_plot <- function(scores_dir, thresholds_dir) {
                  aes(xintercept = Permissive_Threshold_Percentile, color = "Permissive (Ref)"),
                  linetype = "dashed", linewidth = 1)
 
-    # The calibrated candidates, when script 02 was able to derive them.
+    # Calibrated candidates from step 2, when available
     cols <- c("Median (Ref)" = "blue", "Permissive (Ref)" = "red")
 
     if ("Threshold_at_5pct_FNR" %in% colnames(ref_thresh) &&
@@ -433,10 +400,8 @@ generate_distribution_plot <- function(scores_dir, thresholds_dir) {
 }
 
 
-# --- Threshold decision sheet ---------------------------------------------
-# At the pause the analyst is choosing among candidate values. This turns "does
-# this look right" into "this costs X% false negatives, Y% false positives, and
-# passes Z% of farmer samples".
+# Threshold decision sheet: false negative and false positive rates and farmer
+# pass rate for each candidate threshold
 generate_threshold_decision_sheet <- function(scores_dir, thresholds_dir, signatures_path) {
 
   cat("\n  - Building threshold decision sheet...\n")
@@ -476,8 +441,7 @@ generate_threshold_decision_sheet <- function(scores_dir, thresholds_dir, signat
       candidates[["calibrated_best_youden"]] <- sugg$Threshold_Best_Youden[i]
     }
 
-    # The per-variety mode does not have one value, but its central tendency is
-    # informative next to the global candidates.
+    # Median of the per-variety thresholds, for comparison
     if (!is.null(sigs) && "threshold_variety" %in% colnames(sigs)) {
       tv <- sigs$threshold_variety[sigs$Pipeline == p_name]
       if (length(tv) > 0 && any(!is.na(tv))) {
@@ -485,7 +449,7 @@ generate_threshold_decision_sheet <- function(scores_dir, thresholds_dir, signat
       }
     }
 
-    # Farmer pass rate at each candidate, from the bin-level scores.
+    # Farmer pass rate at each candidate, from the bin-level scores
     bin_file <- file.path(scores_dir, paste0("Variety_Level_Scores_", p_name, ".csv"))
     farmer_best <- NULL
     if (file.exists(bin_file)) {
@@ -538,10 +502,9 @@ generate_threshold_decision_sheet <- function(scores_dir, thresholds_dir, signat
 }
 
 
-# =============================================================================
-# SECTION 4: MAIN EXECUTION WRAPPER
-# =============================================================================
+# 4. Run step 3 ----------------------------------------------------------------
 
+# Run step 3 from a config list
 run_score_calculation <- function(config) {
   cat("\n========================================================\n")
   cat("--- STEP 3: SCORE CALCULATION & QA ---\n")
@@ -565,18 +528,14 @@ run_score_calculation <- function(config) {
   ref_counts <- as.matrix(phase1_data$filtered_raw_ref_counts)
   alt_counts <- as.matrix(phase1_data$filtered_raw_alt_counts)
 
-  # ---------------------------------------------------------------------------
-  # 1. Within-sample allelic diversity for ALL samples
-  # ---------------------------------------------------------------------------
+  # Within-sample diversity for all samples
   cat("\n--- Calculating within-sample allelic diversity ---\n")
 
   div_cfg       <- config$diversity %||% list()
   div_min_depth <- div_cfg$min_depth %||% 2
 
-  # Numeric input carries exact allele fractions (0, 0.5, 1) rather than read
-  # draws, so the plug-in 2p(1-p) is used instead of the two-read estimator.
-  # That keeps both formats on the same 0-0.5 scale; see the long note in
-  # 00_distance_functions.R for why the branch is necessary rather than tidy.
+  # Numeric input has exact allele fractions, so 2p(1 - p) is used directly
+  # (see 00_distance_functions.R, section 6)
   exact_geno <- !is_count_data(data_format)
 
   if (exact_geno && div_min_depth > 2) {
@@ -590,8 +549,8 @@ run_score_calculation <- function(config) {
     exact_genotype = exact_geno
   )
 
-  # Legacy called-Ho, retained under its original column name so any existing
-  # downstream use keeps working. Documented as depth-confounded.
+  # Heterozygosity from called genotypes, kept under its original column name.
+  # This one does depend on depth.
   legacy_af    <- ref_counts / (ref_counts + alt_counts)
   legacy_depth <- ref_counts + alt_counts
   legacy_min   <- if (is_count_data(data_format)) 5 else 1
@@ -622,9 +581,7 @@ run_score_calculation <- function(config) {
   write.csv(ho_df, file.path(output_dir, "Sample_Heterozygosity.csv"), row.names = FALSE)
   cat("  - Diversity + QC written to Sample_Heterozygosity.csv\n")
 
-  # ---------------------------------------------------------------------------
-  # 2. Run Standard Pipelines
-  # ---------------------------------------------------------------------------
+  # Built-in pipelines
   results_ibs <- run_ibs_pipeline(phase1_data, output_dir, config)
   write.csv(results_ibs, file.path(output_dir, "Raw_Scores_IBS.csv"), row.names = FALSE)
 
@@ -638,15 +595,11 @@ run_score_calculation <- function(config) {
     cat("\n--- Skipping Allele Fraction Pipeline (Data format incompatible) ---\n")
   }
 
-  # ---------------------------------------------------------------------------
-  # 3. Run External Pipelines
-  # ---------------------------------------------------------------------------
+  # External pipelines
   external_pattern <- config$external_pattern %||% file.path("data", "external_*.csv")
   results_ext <- run_external_pipelines(phase1_data, output_dir, external_pattern, config)
 
-  # ---------------------------------------------------------------------------
-  # 4. Diagnostics for the manual review pause
-  # ---------------------------------------------------------------------------
+  # Diagnostics for the threshold review
   generate_distribution_plot(output_dir, thresh_dir)
   generate_threshold_decision_sheet(
     output_dir, thresh_dir,
@@ -657,9 +610,7 @@ run_score_calculation <- function(config) {
 }
 
 
-# =============================================================================
-# INTERACTIVE TESTING / DEBUGGING
-# =============================================================================
+# Manual run -------------------------------------------------------------------
 if (FALSE) {
   if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
   config <- yaml::read_yaml("config.yml")
