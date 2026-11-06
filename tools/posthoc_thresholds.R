@@ -1,46 +1,36 @@
 # ==============================================================================
-# POST-HOC THRESHOLDS - STANDALONE ENTRY POINT
-# ==============================================================================
-# The estimator itself lives in R/05_Threshold_Decision_Support.R and is run
-# automatically by Run_pipeline.R at the Step 3.5 pause. This script is the
-# manual door into the same code, for when you want the table WITHOUT running
-# the pipeline:
+# Title:       Post-hoc thresholds
+# Author:      Davis Gimode
+# Description: This script builds the threshold decision table for a finished
+#              or archived run, without running the pipeline.
 #
-#   - a run that already finished, whose thresholds you want to revisit
-#   - an archived output folder from an earlier iteration
-#   - trying a different target FPR without editing config.yml
+# Workflow:
+#   1. Settings
+#   2. Run
 #
-# It is read-only. It writes the decision table, the per-variety diagnostic and
-# the plot into that run's 03_Score_Calculation_Output/, and changes nothing
-# else. In particular it never edits config.yml and never re-runs Step 4.
+# It uses the same code as step 3.5 (R/05_Threshold_Decision_Support.R) and
+# writes only to that run's 03_Score_Calculation_Output/. config.yml is not
+# changed.
 #
-# HOW TO USE
-#   1. Set the three values below.
-#   2. From the project root:  source("tools/posthoc_thresholds.R")
+# Usage: set the values below, then from the project root
+#   source("tools/posthoc_thresholds.R")
 # ==============================================================================
 
 
-# ==============================================================================
-# SECTION 1: SETTINGS
-# ==============================================================================
+# 1. Settings ------------------------------------------------------------------
 
-# The config to read defaults from. Its 'threshold_support:' block, pipelines
-# and metadata_file are all reused, so the table matches what the pipeline
-# itself would have produced.
+# Config to read settings from (threshold_support, pipelines, metadata_file)
 POSTHOC_CONFIG <- "config.yml"
 
-# Which run to assess. NULL means "whatever output_dir config.yml points at".
-# Set it to look at a different or archived run, e.g.
-#   POSTHOC_OUTPUT_DIR <- "SS_archived_output_maize_all_pipelines_median_bin"
+# Run to assess. NULL uses output_dir from the config, e.g.
+#   POSTHOC_OUTPUT_DIR <- "output/archived_run"
 POSTHOC_OUTPUT_DIR <- NULL
 
-# Override the dial for this one look. NULL means "use config.yml".
+# Target false-positive rate for this run only. NULL uses the config value.
 POSTHOC_TARGET_FPR <- NULL
 
 
-# ==============================================================================
-# SECTION 2: RUN
-# ==============================================================================
+# 2. Run -----------------------------------------------------------------------
 
 if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
 
@@ -53,7 +43,7 @@ if (!is.null(POSTHOC_TARGET_FPR)) {
   config$threshold_support$target_fpr <- POSTHOC_TARGET_FPR
 }
 
-# Always build the table here - that is the only reason to run this script.
+# Always build the table
 config$threshold_support$always <- TRUE
 
 source(file.path("R", "05_Threshold_Decision_Support.R"))

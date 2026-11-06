@@ -1,40 +1,31 @@
 # ==============================================================================
-# HANDOVER PREPROCESSING   (NOT part of the pipeline)
-# ==============================================================================
-# Author: Bioinformatics Analyst
+# Title:       Handover preprocessing
+# Author:      Davis Gimode
+# Description: This script turns the technical report into a short, documented
+#              table for analysts outside genomics, and tests how much the calls
+#              depend on each pipeline.
 #
-# PURPOSE
-# -------
-# Turns the 109-column technical output into something that can be handed to
-# economists, and provides the sensitivity analysis needed to know how much the
-# result depends on any one pipeline.
+# Workflow:
+#   1. Load inputs and check integrity
+#   2. Re-derive the consensus
+#   3. Drop-one-pipeline sensitivity
+#   4. Best vs next-best summary
+#   5. Reference type and bin support
+#   6. Handover table
+#   7. Codebook
+#   8. Threshold selection plot
+#   9. Relationships among the retained variables
+#   10. Dendrograms for the re-derived tiers
+#   11. Run handover
 #
-# It is deliberately CONSERVATIVE:
-#   - read-only with respect to every existing pipeline output
-#   - no re-scoring; every distance is taken as the pipeline computed it
-#   - the consensus is re-derived using the pipeline's OWN calculate_tier(),
-#     called verbatim, so a re-derived tier means exactly what a pipeline tier
-#     means
-#   - writes only into its own output folder
-#   - refuses to write the handover file if an integrity check fails, rather
-#     than passing a silent problem downstream
+# It only reads pipeline outputs and writes to its own folder. It is not part
+# of Run_pipeline.R.
 #
-# The filename deliberately has NO numeric prefix, so Run_pipeline.R's
-# "^[0-9]{2}_" source glob never picks it up.
-#
-# USAGE
-# -----
+# Usage, from the project root:
 #   source("tools/handover_preprocessing.R")
-#
-#   # scenario table only, no files rewritten
-#   run_handover_preprocessing(scenarios_only = TRUE)
-#
-#   # full handover using every pipeline
-#   run_handover_preprocessing()
-#
-#   # full handover dropping the external pipeline
+#   run_handover_preprocessing(scenarios_only = TRUE)   # scenario table only
+#   run_handover_preprocessing()                        # all pipelines
 #   run_handover_preprocessing(keep_pipelines = c("Nei", "IBS", "Allele_Fraction"))
-#
 # ==============================================================================
 
 suppressPackageStartupMessages({
@@ -44,16 +35,14 @@ suppressPackageStartupMessages({
   library(dendextend)
 })
 
-# The pipeline's shared functions: read_csv_ids_as_character(), calculate_tier(),
-# calc_nei_distance(), as_hclust_safe_dist(), generate_diagnostic_dendrogram().
-# Reused rather than reimplemented, so the two can never disagree.
+# Load the pipeline's own functions (calculate_tier(), calc_nei_distance(),
+# generate_diagnostic_dendrogram() and others), so results match step 4
 invisible(lapply(sort(list.files("R", pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)), source))
 
 
-# ==============================================================================
-# SECTION 1: LOADING AND INTEGRITY CHECKS
-# ==============================================================================
+# 1. Load inputs and check integrity -------------------------------------------
 
+# Read the step 1-4 outputs the handover needs
 load_handover_inputs <- function(config) {
 
   d1 <- file.path(config$output_dir, "01_Reference_Characterization_Output")
@@ -95,24 +84,17 @@ load_handover_inputs <- function(config) {
 }
 
 
-# --- Which pipelines are present in the report? ------------------------------
+# Pipelines present in the report
 detect_pipelines <- function(report) {
   labs <- grep("^Label_", colnames(report), value = TRUE)
   sub("^Label_", "", labs)
 }
 
 
-# --- Integrity check --------------------------------------------------------
-# Guards the specific failure mode that arises from hand-editing
-# Reference_Set_Lookup_Table.csv: script 03 has a
-# coalesce(representative_label, reference_variety) fallback, so a variety whose
-# lookup row is missing or whose representative_label cell is blank silently
-# becomes its OWN bin - a bin that does not exist in the dictionary. The symptom
-# downstream is a Consensus_Label with no Consensus_Synonyms.
-#
-# The lookup table is a DERIVED output and is overwritten by every non-cached
-# step 1 run. Curation decisions belong in data/Synonym_Decisions.csv, which is
-# an input and is therefore durable.
+# Integrity check. A hand-edited Reference_Set_Lookup_Table.csv can leave a
+# variety without a representative label, which then becomes its own bin with
+# no synonyms. The lookup table is rewritten by every step 1 run; curation
+# decisions belong in the Synonym_Decisions.csv file instead.
 check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
 
   cat("\n--- Integrity checks ---\n")
@@ -121,7 +103,7 @@ check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
   lookup <- inputs$lookup
   problems <- character(0)
 
-  # 1. blank or missing representative labels in the lookup
+  # 1. Blank or missing representative labels
   blank_rep <- lookup$reference_variety[
     is.na(lookup$representative_label) | trimws(lookup$representative_label) == ""
   ]
@@ -131,7 +113,7 @@ check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
       paste(utils::head(blank_rep, 8), collapse = ", ")))
   }
 
-  # 2. consensus labels that are not bins in the lookup
+  # 2. Consensus labels that are not bins in the lookup
   assigned <- setdiff(unique(na.omit(report$Consensus_Label)), c("None", "Unassigned", ""))
   orphans  <- setdiff(assigned, lookup$representative_label)
 
@@ -142,7 +124,7 @@ check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
       n_aff, " samples: ", paste(orphans, collapse = ", ")))
   }
 
-  # 3. synonym string missing on an assigned sample
+  # 3. Assigned samples without a synonym string
   if ("Consensus_Synonyms" %in% colnames(report)) {
     bad_syn <- report %>%
       filter(!is.na(Consensus_Label),
@@ -179,20 +161,13 @@ check_handover_integrity <- function(inputs, allow_orphans = FALSE) {
 }
 
 
-# ==============================================================================
-# SECTION 2: CONSENSUS RE-DERIVATION
-# ==============================================================================
-# The MAJORITY rule delegates to the pipeline's own calculate_tier(), unchanged,
-# so a re-derived tier is identical in meaning to a pipeline tier.
-#
-# The PLURALITY variant exists because with an even number of pipelines a 2-2
-# split has no majority BY ARITHMETIC. On the maize run 312 of 705 samples had
-# exactly 2 of 4 pipelines agreeing and fell to Tier 4 for that reason alone.
-# Plurality assigns when one label is strictly more common than any other, and
-# declines only on a genuine tie. It is offered for sensitivity, not as a
-# replacement.
-# ==============================================================================
+# 2. Re-derive the consensus ---------------------------------------------------
+# "majority" uses the pipeline's own calculate_tier(). "plurality" assigns when
+# one label is more common than any other, and is useful with an even number of
+# pipelines, where a 2-2 split has no majority. It is offered for sensitivity
+# only.
 
+# Like calculate_tier(), but assigns the most common label when there is no majority
 calculate_tier_plurality <- function(pass_vector, label_vector) {
 
   valid <- !is.na(label_vector)
@@ -216,7 +191,7 @@ calculate_tier_plurality <- function(pass_vector, label_vector) {
   n_next <- if (length(counts) > 1) as.integer(counts[2]) else 0L
 
   unanimous <- n_top == n_total
-  plurality <- n_top > n_next          # strictly more common than any rival
+  plurality <- n_top > n_next          # more common than any other label
 
   all_pass <- n_pass == n_total
   all_fail <- n_pass == 0
@@ -246,7 +221,7 @@ calculate_tier_plurality <- function(pass_vector, label_vector) {
 }
 
 
-# --- Re-derive the consensus for one pipeline set and one rule ---------------
+# Consensus for one set of pipelines and one rule
 rederive_consensus <- function(report, keep, rule = c("majority", "plurality")) {
 
   rule <- match.arg(rule)
@@ -280,10 +255,9 @@ rederive_consensus <- function(report, keep, rule = c("majority", "plurality")) 
 }
 
 
-# ==============================================================================
-# SECTION 3: DROP-ONE SENSITIVITY
-# ==============================================================================
+# 3. Drop-one-pipeline sensitivity ---------------------------------------------
 
+# Tier counts with every pipeline, and with each one dropped in turn
 build_sensitivity_table <- function(report, pipelines) {
 
   cat("\n--- Drop-one sensitivity ---\n")
@@ -323,10 +297,11 @@ build_sensitivity_table <- function(report, pipelines) {
   out
 }
 
-# small helper: NA-safe default for table lookups
+# Return b when a is empty or NA
 `%|NA|%` <- function(a, b) if (length(a) == 0 || is.na(a)) b else a
 
 
+# Plot the drop-one sensitivity table
 plot_sensitivity <- function(sens, out_dir) {
 
   long <- sens %>%
@@ -350,39 +325,21 @@ plot_sensitivity <- function(sens, out_dir) {
 }
 
 
-# ==============================================================================
-# SECTION 4: THE COHERENT BEST-VS-NEXT TRIO
-# ==============================================================================
-# The trio reported to economists is:
-#
-#   Best_Next_Gap          min  of Separation_<p>    (the least convinced agreer)
-#   Next_Best_Label        mode of Next_<p>
-#   Next_Best_Proportion   median of SecondShare_<p>
-#
-# computed from ONLY the pipelines that chose the consensus bin, so all three
-# refer to the same assigned bin. NA where there is no consensus bin, which is
-# honest rather than invented.
-#
-# That restriction is NOT implemented here. It lives in the pipeline, in
-# summarise_consensus_geometry() (R/04_Classification_and_Synthesis.R, Section
-# 3b), and the technical report already carries its output. This script simply
-# calls the same function - which it must, rather than reading the report's
-# columns, because dropping a pipeline RE-DERIVES the consensus, and geometry
-# coherent with the full-pipeline consensus is not coherent with the new one.
-#
-# One definition, two callers. No statistical logic in this file.
-# ==============================================================================
+# 4. Best vs next-best summary -------------------------------------------------
+#   Best_Next_Gap         minimum of Separation_<p>
+#   Next_Best_Label       most common Next_<p>
+#   Next_Best_Proportion  median of SecondShare_<p>
+# Computed with summarise_consensus_geometry() from step 4, over the pipelines
+# that chose the consensus bin. The function is called again here rather than
+# reading the report columns, since dropping a pipeline changes the consensus.
 
+# Best_Next_Gap, Next_Best_Label and Next_Best_Proportion for the retained pipelines
 coherent_trio <- function(report, cons, keep) {
 
   geom <- summarise_consensus_geometry(report, keep, cons$Consensus_Label)
 
-  # The technical report deliberately keeps a POOLED second-component share for
-  # samples with no consensus bin, because the sample-state cascade uses it to
-  # recognise complex mixtures. Here that would be unreadable: a "proportion
-  # coming from the next-best bin" printed next to an empty next-best bin. So
-  # the economist-facing view blanks it. This is a presentation rule, not a
-  # second definition of the statistic.
+  # The proportion is blanked when there is no next-best bin, so it is never
+  # shown next to an empty label
   no_bin <- is.na(geom$Second_Component_Label)
 
   data.frame(
@@ -394,13 +351,10 @@ coherent_trio <- function(report, cons, keep) {
 }
 
 
-# ==============================================================================
-# SECTION 5: REFERENCE TYPE AND BIN SUPPORT
-# ==============================================================================
+# 5. Reference type and bin support --------------------------------------------
 
-# --- Map each bin to a material type ---------------------------------------
-# Preference order: the metadata's own type column (authoritative), then a
-# prefix parse of the bin name as a fallback.
+# Material type of each bin, from the metadata type column when there is one,
+# otherwise from the bin name
 derive_reference_type <- function(lookup, metadata) {
 
   type_col <- intersect(c("X_type_original", "cross_type", "material_class"),
@@ -409,7 +363,7 @@ derive_reference_type <- function(lookup, metadata) {
 
   if (length(type_col) > 0) {
     type_col <- type_col[1]
-    # Which metadata column actually holds the variety names in the lookup?
+    # Metadata column that holds the variety names used in the lookup
     for (cand in c("reference_original", "reference")) {
       if (cand %in% colnames(metadata) &&
           length(intersect(metadata[[cand]], lookup$reference_variety)) > 0) {
@@ -457,7 +411,7 @@ derive_reference_type <- function(lookup, metadata) {
 }
 
 
-# --- How many reference samples back each bin? ------------------------------
+# Number of reference samples behind each bin
 derive_bin_support <- function(signatures, lookup) {
 
   if (!is.null(signatures) && "N_Reference_Samples_In_Label" %in% colnames(signatures)) {
@@ -478,10 +432,9 @@ derive_bin_support <- function(signatures, lookup) {
 }
 
 
-# ==============================================================================
-# SECTION 6: THE SLIM HANDOVER TABLE
-# ==============================================================================
+# 6. Handover table ------------------------------------------------------------
 
+# One row per farmer sample with the columns analysts need
 build_handover_table <- function(inputs, keep, rule, plain_names = TRUE) {
 
   cat("\n--- Building the handover table ---\n")
@@ -506,14 +459,14 @@ build_handover_table <- function(inputs, keep, rule, plain_names = TRUE) {
     bind_cols(trio) %>%
     mutate(Consensus_Reference_Type = coalesce(Consensus_Reference_Type, "None"))
 
-  # per-pipeline block, only for the pipelines actually kept
+  # Per-pipeline columns, for the retained pipelines only
   for (p in keep) {
     out[[paste0("Label_", p)]] <- report[[paste0("Label_", p)]]
     out[[paste0("Score_", p)]] <- report[[paste0("Score_", p)]]
     out[[paste0("Pass_",  p)]] <- report[[paste0("Pass_",  p)]]
   }
 
-  # sample-level quality
+  # Sample-level quality
   for (cl in c("Adjusted_Ho", "Heterozygosity_Ho", "Call_Rate", "QC_Flag")) {
     out[[cl]] <- if (cl %in% colnames(report)) report[[cl]] else NA
   }
@@ -542,13 +495,10 @@ build_handover_table <- function(inputs, keep, rule, plain_names = TRUE) {
 }
 
 
-# ==============================================================================
-# SECTION 7: CODEBOOK
-# ==============================================================================
-# A 27-column file is only usable by a non-specialist if every column has a
-# plain-English definition next to it. This is that file.
-# ==============================================================================
+# 7. Codebook ------------------------------------------------------------------
+# A plain-language definition for every column of the handover table
 
+# Definition of every handover column
 build_codebook <- function(handover, keep, rule, plain_names) {
 
   nm <- function(plain, original) if (plain_names) plain else original
@@ -655,14 +605,13 @@ build_codebook <- function(handover, keep, rule, plain_names) {
 
   out <- bind_rows(fixed, per_pipeline)
 
-  # Every emitted column must be documented; an undocumented column in a file
-  # handed to a non-specialist is worse than no file.
+  # Stop if any column lacks a definition
   undocumented <- setdiff(colnames(handover), out$Column)
   if (length(undocumented) > 0) {
     stop("Codebook is missing entries for: ", paste(undocumented, collapse = ", "))
   }
 
-  # keep the codebook in the same order as the data file
+  # Same column order as the data file
   out <- out[match(colnames(handover), out$Column), ]
   out$Position <- seq_len(nrow(out))
 
@@ -670,6 +619,7 @@ build_codebook <- function(handover, keep, rule, plain_names) {
 }
 
 
+# Settings and counts for this handover run
 build_run_constants <- function(inputs, keep, rule, handover) {
 
   report <- inputs$report
@@ -704,21 +654,12 @@ build_run_constants <- function(inputs, keep, rule, handover) {
 }
 
 
-# ==============================================================================
-# SECTION 8: THRESHOLD SELECTION DIAGNOSTIC
-# ==============================================================================
-# Farmer distributions for every pipeline, reference distributions overlaid
-# wherever a reference matrix existed (internal pipelines only), and the
-# candidate thresholds marked.
-#
-# SCALE NOTE. All candidates are recomputed here on the BIN-LEVEL scale, which
-# is the scale the classifier actually thresholds. In script 02, the "median" and
-# "permissive" keywords are derived from the 1-NN score (distance to the nearest
-# reference SAMPLE) while the 5% FNR value is derived from the bin-level score -
-# so those two families are not directly comparable in Threshold_Suggestions.csv.
-# Recomputing them here puts every line on one axis.
-# ==============================================================================
+# 8. Threshold selection plot --------------------------------------------------
+# Farmer distance distributions per pipeline, reference distributions where
+# available, and candidate thresholds. All candidates are recomputed on the
+# bin-level scale used by the classifier, so they can be compared on one axis.
 
+# Lowest point of the density between two quantiles (the dip between two modes)
 find_antimode <- function(x, lo = 0.15, hi = 0.85) {
   x <- x[is.finite(x)]
   if (length(x) < 30) return(NA_real_)
@@ -730,6 +671,7 @@ find_antimode <- function(x, lo = 0.15, hi = 0.85) {
 }
 
 
+# Distance distributions and candidate thresholds for each pipeline
 plot_threshold_selection <- function(inputs, keep, out_dir, percentile = 0.95) {
 
   cat("\n--- Threshold selection diagnostic ---\n")
@@ -752,7 +694,7 @@ plot_threshold_selection <- function(inputs, keep, out_dir, percentile = 0.95) {
       filter(is.finite(Score))
   }
 
-  # --- candidate thresholds, all on the bin-level scale --------------------
+  # Candidate thresholds on the bin-level scale
   cand <- list()
 
   for (p in all_p) {
@@ -845,10 +787,9 @@ plot_threshold_selection <- function(inputs, keep, out_dir, percentile = 0.95) {
 }
 
 
-# ==============================================================================
-# SECTION 9: RELATIONSHIPS AMONG THE RETAINED VARIABLES
-# ==============================================================================
+# 9. Relationships among the retained variables --------------------------------
 
+# Correlations, tier summaries and plots for the retained variables
 analyse_relationships <- function(handover, keep, out_dir) {
 
   cat("\n--- Relationships among retained variables ---\n")
@@ -861,7 +802,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
   num_cols <- intersect(num_cols, colnames(handover))
   num_cols <- num_cols[vapply(handover[num_cols], function(x) sum(is.finite(x)) > 10, logical(1))]
 
-  # --- A. Spearman correlation matrix -----------------------------------
+  # A. Spearman correlations
   cm <- suppressWarnings(cor(handover[num_cols], method = "spearman", use = "pairwise.complete.obs"))
   write.csv(round(cm, 3), file.path(out_dir, "Relationships_Correlation.csv"))
 
@@ -881,7 +822,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
   ggsave(file.path(out_dir, "Plot_Relationships_Correlation.pdf"), p_cor,
          width = 9, height = 8)
 
-  # --- B. Per-tier summary, with effect size ----------------------------
+  # B. Summary by tier, with effect sizes
   rows <- list()
   for (v in num_cols) {
     sub <- handover[is.finite(handover[[v]]), c(v, "Tier", "Consensus_Reference_Type")]
@@ -900,8 +841,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
       stringsAsFactors = FALSE, check.names = FALSE
     )
   }
-  # With very few samples or a single tier present, nothing is testable - emit an
-  # empty, correctly-shaped file rather than failing.
+  # With too few samples or a single tier, write an empty file of the right shape
   summ <- if (length(rows) == 0) {
     data.frame(Variable = character(0), N = integer(0),
                Epsilon_Squared_vs_Tier = numeric(0), P_Value = numeric(0))
@@ -917,7 +857,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
     print(as.data.frame(summ), row.names = FALSE)
   }
 
-  # --- C. CDF by tier (mirrors the economists' existing figures) --------
+  # C. CDF by tier
   key <- intersect(c("Adjusted_Ho", "Heterozygosity_Ho",
                      "Best_Next_Gap", "Separation",
                      "Next_Best_Proportion", "Second_Component_Share",
@@ -940,7 +880,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
   ggsave(file.path(out_dir, "Plot_Relationships_CDF_By_Tier.pdf"), p_cdf,
          width = 12, height = 8)
 
-  # --- D. Score-pair scatter matrix, coloured by tier -------------------
+  # D. Score pairs, coloured by tier
   sc <- paste0("Score_", keep)
   if (length(sc) >= 2) {
     prs <- combn(sc, 2, simplify = FALSE)
@@ -966,7 +906,7 @@ analyse_relationships <- function(handover, keep, out_dir) {
            width = 12, height = 9)
   }
 
-  # --- E. Crosstabs -----------------------------------------------------
+  # E. Cross-tabulations
   ct1 <- as.data.frame.matrix(table(handover$Tier, handover$Consensus_Reference_Type))
   ct1$Tier <- rownames(ct1)
   write.csv(ct1, file.path(out_dir, "Relationships_Tier_by_ReferenceType.csv"), row.names = FALSE)
@@ -982,14 +922,10 @@ analyse_relationships <- function(handover, keep, out_dir) {
 }
 
 
-# ==============================================================================
-# SECTION 10: DENDROGRAMS FOR THE RE-DERIVED TIERS
-# ==============================================================================
-# Reuses the pipeline's own generate_diagnostic_dendrogram(), so the trees look
-# and behave exactly as the ones script 04 produces - only the tier membership
-# differs, reflecting the pipelines retained here.
-# ==============================================================================
+# 10. Dendrograms for the re-derived tiers -------------------------------------
+# Uses generate_diagnostic_dendrogram() from step 4
 
+# Dendrograms for the re-derived tiers
 make_tier_dendrograms <- function(inputs, handover, keep, config, out_dir, tag) {
 
   counts_file <- file.path(inputs$dirs$d1, "filtered_raw_counts.csv")
@@ -1001,8 +937,7 @@ make_tier_dendrograms <- function(inputs, handover, keep, config, out_dir, tag) 
   cat("\n--- Dendrograms for the re-derived tiers ---\n")
   raw_counts <- read_csv_ids_as_character(counts_file, check.names = FALSE)
 
-  # generate_diagnostic_dendrogram() reads Category, Consensus_Label and
-  # Label_<p> off the table it is given.
+  # The dendrogram function reads Category, Consensus_Label and Label_<p>
   master <- handover
   if (!"Consensus_Label" %in% colnames(master)) return(invisible(NULL))
 
@@ -1031,10 +966,9 @@ make_tier_dendrograms <- function(inputs, handover, keep, config, out_dir, tag) 
 }
 
 
-# ==============================================================================
-# SECTION 11: MAIN ENTRY POINT
-# ==============================================================================
+# 11. Run handover -------------------------------------------------------------
 
+# Run the handover from a config list (reads config.yml when NULL)
 run_handover_preprocessing <- function(config          = NULL,
                                       keep_pipelines   = NULL,
                                       drop_pipelines   = NULL,
@@ -1062,7 +996,7 @@ run_handover_preprocessing <- function(config          = NULL,
   all_p  <- detect_pipelines(inputs$report)
   cat(paste0("  - pipelines found: ", paste(all_p, collapse = ", "), "\n"))
 
-  # 1. sensitivity table, always produced
+  # 1. Sensitivity table
   sens <- build_sensitivity_table(inputs$report, all_p)
   write.csv(sens, file.path(out_dir, "Sensitivity_DropOnePipeline.csv"), row.names = FALSE)
   plot_sensitivity(sens, out_dir)
@@ -1073,7 +1007,7 @@ run_handover_preprocessing <- function(config          = NULL,
     return(invisible(list(sensitivity = sens)))
   }
 
-  # 2. which pipelines to retain
+  # 2. Pipelines to retain
   keep <- if (!is.null(keep_pipelines)) {
     intersect(keep_pipelines, all_p)
   } else if (!is.null(drop_pipelines)) {
@@ -1086,10 +1020,10 @@ run_handover_preprocessing <- function(config          = NULL,
   cat(paste0("\n  - retaining: ", paste(keep, collapse = " + "),
              "   | consensus rule: ", consensus_rule, "\n"))
 
-  # 3. integrity
+  # 3. Integrity check
   check_handover_integrity(inputs, allow_orphans = allow_orphans)
 
-  # 4. the slim table, codebook, run constants
+  # 4. Handover table, codebook and run constants
   handover <- build_handover_table(inputs, keep, consensus_rule, plain_names)
 
   tag <- paste0(length(keep), "pipelines_", consensus_rule)
@@ -1102,7 +1036,7 @@ run_handover_preprocessing <- function(config          = NULL,
   constants <- build_run_constants(inputs, keep, consensus_rule, handover)
   write.csv(constants, file.path(out_dir, "Variety_Assignment_RunConstants.csv"), row.names = FALSE)
 
-  # 5. diagnostics
+  # 5. Diagnostics
   plot_threshold_selection(inputs, keep, out_dir, percentile = percentile)
   analyse_relationships(handover, keep, out_dir)
 
@@ -1120,16 +1054,14 @@ run_handover_preprocessing <- function(config          = NULL,
 }
 
 
-# ==============================================================================
-# MANUAL RUN
-# ==============================================================================
+# Manual run -------------------------------------------------------------------
 if (FALSE) {
   source("tools/handover_preprocessing.R")
 
-  # 1. look at the scenarios first
+  # 1. Look at the scenarios first
   #run_handover_preprocessing(scenarios_only = TRUE)
 
-  # 2. then produce the handover, keeping whichever pipelines you want
+  # 2. Then produce the handover with the pipelines you want
   #run_handover_preprocessing(drop_pipelines = "IBS")
   run_handover_preprocessing()
 }

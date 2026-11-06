@@ -1,33 +1,23 @@
 # ==============================================================================
-# HELPER: helper_dendrogram_explorer.R   (NOT part of the pipeline)
-# ==============================================================================
-# Author: Bioinformatics Analyst
+# Title:       Reference dendrogram explorer
+# Author:      Davis Gimode
+# Description: This script helps decide which reference varieties are synonyms,
+#              cutting the tree at a different height for each material class.
 #
-# PURPOSE
-# -------
-# A breeder-facing tool for interrogating the reference dendrogram and deciding
-# which named varieties are genuinely synonymous. It reads the outputs of
-# step 1, lets you cut the tree ADAPTIVELY - a different height per material
-# class, because an inbred hybrid and an open-pollinated population cannot
-# share a threshold - and writes a decision file that step 1 then honours.
+# Workflow:
+#   1. Material classes and starting heights
+#   2. Adaptive tree cutting
+#   3. Plot
+#   4. Run the explorer
 #
-# WHY THIS IS SEPARATE FROM THE PIPELINE
-# --------------------------------------
-# The pipeline must stay deterministic and reproducible: one config, one result.
-# Judgement calls belong in a tool a human drives. The only thing this helper
-# writes back is the decision file, so it can never desynchronise from the
-# pipeline - and because the decision is a versionable CSV rather than something
-# typed at a prompt, the curation becomes auditable.
+# It reads step 1 outputs and writes a proposed decision file, which step 1
+# reads on its next run. Inbreds, hybrids and OPVs differ too much to share one
+# cut height. In a non-interactive session it writes the suggested decisions
+# and plots without prompting.
 #
-# initial_synonym_threshold in config.yml is left alone; this helper's adaptive
-# heights are its own thing.
-#
-# USAGE
-# -----
+# Usage, from the project root:
 #   source("tools/helper_dendrogram_explorer.R")
-#   explore_reference_dendrogram()             # uses config.yml
-#
-# Non-interactive sessions simply write the suggested decisions and the plots.
+#   explore_reference_dendrogram()
 # ==============================================================================
 
 suppressPackageStartupMessages({
@@ -37,24 +27,21 @@ suppressPackageStartupMessages({
   library(RColorBrewer)
 })
 
-# The pipeline's shared functions and the curation evidence machinery.
+# Load the pipeline's own functions
 invisible(lapply(sort(list.files("R", pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)), source))
 
 
-# ==============================================================================
-# SECTION 1: MATERIAL CLASSES
-# ==============================================================================
-# Class is inferred from the variety-name prefix, which is how these panels are
-# actually named ("3WH REF ...", "OPV REF ...", "OPVxOPV REF ...", "LOCAL ...").
-# Override with a two-column CSV (reference_variety, material_class) if your
-# naming does not follow a pattern.
-# ==============================================================================
+# 1. Material classes and starting heights -------------------------------------
+# Class comes from the variety-name prefix ("3WH REF ...", "OPV REF ...",
+# "OPVxOPV REF ...", "LOCAL ..."). For other naming schemes, supply a CSV with
+# columns reference_variety and material_class.
 
+# Material class of each variety from its name, or from an override file
 infer_material_class <- function(variety_names, override_file = NULL) {
 
   cls <- rep("OTHER", length(variety_names))
 
-  # Order matters: OPVxOPV must be tested before OPV.
+  # OPVxOPV must be checked before OPV
   cls[grepl("^\\s*OPVxOPV", variety_names, ignore.case = TRUE)] <- "OPVxOPV"
   cls[grepl("^\\s*OPV",     variety_names, ignore.case = TRUE) & cls == "OTHER"] <- "OPV"
   cls[grepl("LOCAL",        variety_names, ignore.case = TRUE)] <- "LOCAL"
@@ -75,16 +62,10 @@ infer_material_class <- function(variety_names, override_file = NULL) {
 }
 
 
-# --- Data-driven starting height for each class ------------------------------
-# Each class is given a height derived from its OWN within-variety spread,
-# inflated a little so genuine replicates stay together, and capped at half the
-# typical distance between different varieties of that class - the same safety
-# rule the signatures use.
-#
-# The within-class statistic is TWO-STAGE: one value per variety first, then the
-# median across varieties. Pooling raw pairs would let a single heterogeneous
-# accession with many replicates dictate the height for its whole class, which
-# is precisely the mistake the signature code was corrected for.
+# Starting height for each class, from that class's own within-variety spread,
+# capped at half the typical distance between varieties of the class. The
+# spread is the median across varieties of each variety's value, so one
+# accession with many replicates does not set the height for its class.
 suggest_class_heights <- function(nei_dist, meta, tip_class,
                                   inflate = 1.25, cap_alpha = 0.5) {
 
@@ -130,28 +111,19 @@ suggest_class_heights <- function(nei_dist, meta, tip_class,
 }
 
 
-# ==============================================================================
-# SECTION 2: ADAPTIVE TREE CUTTING
-# ==============================================================================
-# cutree() applies ONE height to the whole tree. Here each merge is judged
-# against the height allowed for the material classes it involves, walking the
-# merges in increasing height order:
-#
-#   - a merge is accepted only if its height is within the allowance of the
-#     TIGHTEST class present (conservative, so a hybrid is never dragged into an
-#     OPV-sized bin)
-#   - once a merge is rejected the resulting node is sealed, and any later merge
-#     touching it is rejected too, so the components below stay as separate bins
-#
-# The result is the set of maximal accepted clusters.
-# ==============================================================================
+# 2. Adaptive tree cutting -----------------------------------------------------
+# Merges are checked in order of height. A merge is accepted only if it is
+# within the allowance of the tightest class it involves, and once a merge is
+# rejected nothing above it can join. The result is the set of largest
+# accepted clusters.
 
+# Cut the tree with a different allowed height per material class
 adaptive_cutree <- function(hc, node_tips, tip_variety, tip_class, class_heights) {
 
   n_tips  <- length(hc$order)
   n_nodes <- nrow(hc$merge)
 
-  # Simple union-find over tips.
+  # Union-find over tips
   parent <- seq_len(n_tips)
   find <- function(i) { while (parent[i] != i) i <- parent[i]; i }
   join <- function(i, j) { parent[find(i)] <<- find(j) }
@@ -187,7 +159,7 @@ adaptive_cutree <- function(hc, node_tips, tip_variety, tip_class, class_heights
 }
 
 
-# --- Build the same proposal structure that script 01 uses ------------------
+# Build the same proposal structure that step 1 uses
 proposal_from_clusters <- function(clusters, meta) {
 
   cluster_map <- data.frame(
@@ -219,10 +191,9 @@ proposal_from_clusters <- function(clusters, meta) {
 }
 
 
-# ==============================================================================
-# SECTION 3: DIAGNOSTIC OUTPUT
-# ==============================================================================
+# 3. Plot ----------------------------------------------------------------------
 
+# Dendrogram coloured by bin, with one height line per class
 plot_adaptive_dendrogram <- function(hc, proposal, meta, class_heights,
                                      tip_class, out_file) {
 
@@ -249,7 +220,7 @@ plot_adaptive_dendrogram <- function(hc, proposal, meta, class_heights,
   plot(dend, horiz = TRUE,
        main = "Adaptive clustering of references (per-class cut heights)")
 
-  # One reference line per class, so the differing allowances are visible.
+  # One reference line per class
   cls_cols <- c(HYBRID = "#0072B2", OPV = "#D55E00",
                 OPVxOPV = "#009E73", LOCAL = "#CC79A7", OTHER = "grey40")
   for (cl in names(class_heights)) {
@@ -268,6 +239,7 @@ plot_adaptive_dendrogram <- function(hc, proposal, meta, class_heights,
 }
 
 
+# Print the number of bins and proposed merges
 print_bin_summary <- function(proposal, tip_class) {
 
   merges <- proposal$lookup %>% filter(reference_variety != representative_label)
@@ -285,10 +257,9 @@ print_bin_summary <- function(proposal, tip_class) {
 }
 
 
-# ==============================================================================
-# SECTION 4: MAIN ENTRY POINT
-# ==============================================================================
+# 4. Run the explorer ----------------------------------------------------------
 
+# Run the explorer from a config list (reads config.yml when NULL)
 explore_reference_dendrogram <- function(config = NULL,
                                         class_override_file = NULL) {
 
@@ -305,7 +276,7 @@ explore_reference_dendrogram <- function(config = NULL,
   cat("--- REFERENCE DENDROGRAM EXPLORER ---\n")
   cat("========================================================\n\n")
 
-  # --- Load step 1 outputs ------------------------------------------------
+  # Load step 1 outputs
   nei_path <- file.path(in_dir, "Reference_Matrix_Nei.csv")
   if (!file.exists(nei_path)) {
     nei_path <- file.path(in_dir, "Reference_Nei_Distance_Matrix.csv")
@@ -326,7 +297,7 @@ explore_reference_dendrogram <- function(config = NULL,
     filter(reference != "None", short_name %in% rownames(nei_dist)) %>%
     mutate(short_name = as.character(short_name))
 
-  # Align to the matrix order so hc$order indexes meta correctly.
+  # Match the matrix order so hc$order indexes meta correctly
   nei_dist <- nei_dist[meta$short_name, meta$short_name, drop = FALSE]
 
 
@@ -341,7 +312,7 @@ explore_reference_dendrogram <- function(config = NULL,
   cat(paste0("  - ", nrow(meta), " reference samples across ",
              dplyr::n_distinct(meta$reference), " named varieties\n"))
 
-  # --- Tree and class assignment -----------------------------------------
+  # Tree and classes
   hc        <- hclust(as_hclust_safe_dist(nei_dist, "reference Nei matrix"),
                       method = "complete")
   node_tips <- build_node_tips(hc)
@@ -356,11 +327,11 @@ explore_reference_dendrogram <- function(config = NULL,
   cat("\n  Data-driven starting heights:\n")
   print(as.data.frame(suggestions), digits = 4)
 
-  # A named NUMERIC vector, not a list: adaptive_cutree() takes min() across the
-  # classes present in a node, and min() on a list sublist is an error.
+  # Named numeric vector (not a list), since adaptive_cutree() takes min()
+  # across classes
   class_heights <- setNames(suggestions$suggested_height, suggestions$material_class)
 
-  # Any class without its own within-variety pairs borrows the tightest value.
+  # Classes without their own within-variety pairs use the tightest height
   tightest <- suppressWarnings(min(class_heights, na.rm = TRUE))
   for (cl in unique(tip_class)) {
     if (!(cl %in% names(class_heights)) || !is.finite(class_heights[[cl]])) {
@@ -368,7 +339,7 @@ explore_reference_dendrogram <- function(config = NULL,
     }
   }
 
-  # --- Evidence that does not depend on the cut --------------------------
+  # Evidence that does not depend on the cut
   tip_variety   <- meta$reference
   tip_varieties <- meta$reference[hc$order]
 
@@ -390,7 +361,7 @@ explore_reference_dendrogram <- function(config = NULL,
     cat("\n  (bootstrap support is computed by step 1; skipped here for speed)\n")
   }
 
-  # --- The loop -----------------------------------------------------------
+  # Interactive loop
   repeat {
 
     clusters   <- adaptive_cutree(hc, node_tips, tip_variety, tip_class, class_heights)
@@ -462,7 +433,7 @@ explore_reference_dendrogram <- function(config = NULL,
     }
   }
 
-  # --- Write the outputs -------------------------------------------------
+  # Write outputs
   plot_adaptive_dendrogram(hc, proposal, meta, class_heights, tip_class,
                            file.path(out_dir, "Adaptive_Dendrogram.pdf"))
 
@@ -475,8 +446,8 @@ explore_reference_dendrogram <- function(config = NULL,
 
   if (!is.null(candidates) && nrow(candidates) > 0) {
 
-    # Pre-fill the decision from the evidence, and deliberately leave the
-    # genuinely ambiguous rows BLANK so a breeder has to look at them.
+    # Pre-fill decisions from the evidence. Ambiguous rows are left blank for
+    # the breeder.
     decisions <- candidates %>%
       mutate(
         Breeder_Decision = case_when(
@@ -488,7 +459,7 @@ explore_reference_dendrogram <- function(config = NULL,
           grepl("^LIKELY DISTINCT", Verdict)     ~ "KEEP",
           grepl("^UNRESOLVED", Verdict)          ~ "KEEP",
           grepl("^IMPURE", Verdict)              ~ "",
-          TRUE                                   ~ ""      # AMBIGUOUS -> breeder
+          TRUE                                   ~ ""      # ambiguous: left for the breeder
         )
       )
 
@@ -510,9 +481,7 @@ explore_reference_dendrogram <- function(config = NULL,
 }
 
 
-# ==============================================================================
-# MANUAL RUN
-# ==============================================================================
+# Manual run -------------------------------------------------------------------
 if (FALSE) {
   source("tools/helper_dendrogram_explorer.R")
   explore_reference_dendrogram()
