@@ -1,4 +1,8 @@
-# Compare two pipeline output folders, CSV by CSV.
+# ==============================================================================
+# Title:       Compare outputs
+# Author:      Davis Gimode
+# Description: This script compares two pipeline output folders, CSV by CSV.
+# ==============================================================================
 #
 #   Rscript benchmarks/compare_outputs.R <baseline_dir> <new_dir> [tolerance]
 #

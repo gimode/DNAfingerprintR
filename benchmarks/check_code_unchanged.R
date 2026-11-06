@@ -1,4 +1,9 @@
-# Check that two versions of the R code differ only in comments and layout.
+# ==============================================================================
+# Title:       Check code unchanged
+# Author:      Davis Gimode
+# Description: This script checks that two versions of the R code differ only in
+#              comments and layout.
+# ==============================================================================
 #
 #   Rscript benchmarks/check_code_unchanged.R <old_dir> <new_dir>
 #

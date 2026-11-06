@@ -1,4 +1,8 @@
-# Score a synthetic benchmark run against the truth table.
+# ==============================================================================
+# Title:       Score against truth
+# Author:      Davis Gimode
+# Description: This script scores a synthetic benchmark run against the truth table.
+# ==============================================================================
 #
 #   Rscript benchmarks/score_against_truth.R <output_dir> [truth.csv]
 #

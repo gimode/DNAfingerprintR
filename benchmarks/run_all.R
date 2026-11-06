@@ -1,4 +1,8 @@
-# Run every benchmark and compare it with a baseline.
+# ==============================================================================
+# Title:       Run all benchmarks
+# Author:      Davis Gimode
+# Description: This script runs every benchmark and compares each with a baseline.
+# ==============================================================================
 #
 #   Rscript benchmarks/run_all.R <output_root> [baseline_root]
 #

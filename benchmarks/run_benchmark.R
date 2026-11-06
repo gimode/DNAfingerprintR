@@ -1,4 +1,9 @@
-# Run one benchmark configuration end to end.
+# ==============================================================================
+# Title:       Run one benchmark
+# Author:      Davis Gimode
+# Description: This script runs the pipeline and its tools on one benchmark config, in a
+#              scratch copy of the code.
+# ==============================================================================
 #
 #   Rscript benchmarks/run_benchmark.R <benchmark_config.yml> <output_dir>
 #

@@ -1,4 +1,9 @@
-# Synthetic benchmark panel
+# ==============================================================================
+# Title:       Synthetic benchmark panel
+# Author:      Davis Gimode
+# Description: This script simulates one set of genotypes and writes it in every input
+#              format the pipeline accepts, with a truth table.
+# ==============================================================================
 #
 # Simulates one set of true genotypes and writes it out in every input format
 # the pipeline accepts, plus a truth table so assignments can be scored.
