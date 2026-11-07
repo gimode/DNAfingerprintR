@@ -1,10 +1,16 @@
 # News
 
-## Unreleased
+## Unreleased (pipeline version 2.1.0)
 
-Cleanup for public release. Assignments and scores are unchanged on every
-benchmark; the label-check columns and explorer outputs change as noted below.
+Cleanup for public release. Assignments are unchanged on every benchmark;
+the outputs that change are noted below.
 
+- IBS keeps loci that are monomorphic among the samples in the call. SNPRelate
+  drops them by default, so step 1 (references only) used fewer loci than
+  step 3 (all samples), and IBS thresholds and farmer scores were on slightly
+  different locus sets (2,354 vs 2,371 loci on the maize seed-sample set).
+  Reference IBS distances and IBS thresholds move by up to about 0.004; farmer
+  IBS scores and all calls on the benchmarks are unchanged.
 - Scripts rewritten with short comments; the reasoning moved to
   `docs/methods.md`, and the run guide to `docs/HOWTO.md`.
 - Helper scripts moved to `tools/`. Added `tools/install_packages.R` and

@@ -48,11 +48,10 @@ computed as cross-products, which restricts each sum to the shared loci.
 
 **Identity by state.** Computed with SNPRelate (`snpgdsIBS`) on the un-imputed
 0/1/2 matrix, as 1 minus the mean IBS over shared loci. Mean imputation would
-pull every sample toward the panel mean and shrink the distances. snpgdsIBS()
-drops loci that are monomorphic among the samples in the call, so the reference
-matrix in step 1 (references only) uses slightly fewer loci than the farmer
-scores in step 3 (all samples): 2,354 vs 2,371 on the maize seed-sample set.
-IBS values can also shift slightly between SNPRelate versions.
+pull every sample toward the panel mean and shrink the distances. Loci that are
+monomorphic among the samples in a call are kept (`remove.monosnp = FALSE`), so
+the reference matrix in step 1 and the farmer scores in step 3 use the same
+loci. IBS values can shift slightly between SNPRelate versions.
 
 **Allele fraction distance.** d(i, j) = mean over shared loci of
 |p_i - p_j|, where p is the alternate allele fraction. The distance lies between

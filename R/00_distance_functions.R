@@ -29,7 +29,7 @@
 
 # Version stamp. Run_pipeline.R recomputes everything when cached outputs carry
 # a different version, so it should be raised whenever results change.
-PIPELINE_VERSION <- "2.0.0"
+PIPELINE_VERSION <- "2.1.0"
 
 
 # Return b when a is NULL (used for config defaults)
@@ -358,7 +358,11 @@ calc_ibs_distance <- function(geno,
     unlink(gds_file)
   }, add = TRUE)
 
-  ibs_res <- snpgdsIBS(gds, autosome.only = FALSE, verbose = FALSE)
+  # Keep loci that are monomorphic among these samples, so the locus set does
+  # not depend on which samples are in the call (references only in step 1,
+  # all samples in step 3)
+  ibs_res <- snpgdsIBS(gds, autosome.only = FALSE, remove.monosnp = FALSE,
+                       verbose = FALSE)
 
   # snpgdsIBS() returns samples in its own order, so labels must come from the
   # returned object

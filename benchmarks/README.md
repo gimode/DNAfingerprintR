@@ -45,13 +45,13 @@ minute.
 
 ## Checking a change
 
-1. Produce the baseline from the code before the change. Two tags are
-   kept: `baseline-v8` is the original version 8 code, and `baseline-2` is
-   the current reference (after the label-check fix and the metadata
-   changes, which altered the label-check columns and explorer outputs).
+1. Produce the baseline from the code before the change. Tagged versions:
+   `baseline-v8` (original version 8 code), `baseline-2` (after the
+   label-check fix and metadata changes) and `baseline-3` (after the IBS
+   locus fix, the current reference).
 
    ```
-   git worktree add ../baseline baseline-2
+   git worktree add ../baseline baseline-3
    cd ../baseline
    Rscript benchmarks/run_benchmark.R benchmarks/configs/synthetic_counts.yml ../base_out/synthetic_counts
    ```
