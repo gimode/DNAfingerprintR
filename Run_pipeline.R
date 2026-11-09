@@ -10,7 +10,10 @@
 #   3. Reference curation (steps 1-2)
 #   4. Assignment and synthesis (steps 3-4), with a pause for thresholds
 #
-# Usage, from the project root: source("Run_pipeline.R")
+# Usage: set the working directory to your project folder (the one holding
+# config.yml), then source this script from wherever the pipeline is kept:
+#   setwd("D:/projects/maize_ss")
+#   source("C:/tools/consensus_pipeline/Run_pipeline.R")
 # ==============================================================================
 
 # 1. Setup ---------------------------------------------------------------------
@@ -23,12 +26,39 @@ stop_quietly <- function(msg = NULL) {
   stop()
 }
 
+# Find the pipeline folder from the location of this script, so the pipeline
+# can be run from any project folder
+PIPELINE_DIR <- local({
+  this_file <- NULL
+  for (i in rev(seq_len(sys.nframe()))) {
+    f <- sys.frame(i)$ofile
+    if (!is.null(f)) { this_file <- f; break }
+  }
+  if (is.null(this_file)) {
+    arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+    if (length(arg) > 0) this_file <- sub("^--file=", "", arg[1])
+  }
+  if (is.null(this_file)) {
+    # Not run from a file: use a value set earlier, or the working directory
+    if (exists("PIPELINE_DIR", envir = globalenv())) return(get("PIPELINE_DIR", envir = globalenv()))
+    here <- getwd()
+  } else {
+    here <- dirname(normalizePath(this_file))
+  }
+  if (dir.exists(file.path(here, "R"))) here else dirname(here)
+})
+
 if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
+if (!file.exists("config.yml")) {
+  stop("No config.yml in the working directory (", getwd(), "). ",
+       "Set the working directory to your project folder first.", call. = FALSE)
+}
 config <- yaml::read_yaml("config.yml")
 
-# Load every R/NN_*.R script, in order
-script_files <- list.files(path = "R", pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)
-if (length(script_files) == 0) stop("Pipeline scripts not found in the 'R' folder.")
+# Load every R/NN_*.R script from the pipeline folder, in order
+script_files <- list.files(path = file.path(PIPELINE_DIR, "R"),
+                           pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)
+if (length(script_files) == 0) stop("Pipeline scripts not found in ", file.path(PIPELINE_DIR, "R"))
 script_files <- sort(script_files)          # 00 must load before 01-05
 invisible(sapply(script_files, source))
 

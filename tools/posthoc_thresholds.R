@@ -46,8 +46,30 @@ if (!is.null(POSTHOC_TARGET_FPR)) {
 # Always build the table
 config$threshold_support$always <- TRUE
 
-source(file.path("R", "00_distance_functions.R"))
-source(file.path("R", "05_Threshold_Decision_Support.R"))
+# Find the pipeline folder from the location of this script, so the pipeline
+# can be run from any project folder
+PIPELINE_DIR <- local({
+  this_file <- NULL
+  for (i in rev(seq_len(sys.nframe()))) {
+    f <- sys.frame(i)$ofile
+    if (!is.null(f)) { this_file <- f; break }
+  }
+  if (is.null(this_file)) {
+    arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+    if (length(arg) > 0) this_file <- sub("^--file=", "", arg[1])
+  }
+  if (is.null(this_file)) {
+    # Not run from a file: use a value set earlier, or the working directory
+    if (exists("PIPELINE_DIR", envir = globalenv())) return(get("PIPELINE_DIR", envir = globalenv()))
+    here <- getwd()
+  } else {
+    here <- dirname(normalizePath(this_file))
+  }
+  if (dir.exists(file.path(here, "R"))) here else dirname(here)
+})
+
+source(file.path(PIPELINE_DIR, "R", "00_distance_functions.R"))
+source(file.path(PIPELINE_DIR, "R", "05_Threshold_Decision_Support.R"))
 
 posthoc_result <- run_threshold_decision_support(config)
 

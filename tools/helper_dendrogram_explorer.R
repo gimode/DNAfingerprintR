@@ -29,7 +29,30 @@ suppressPackageStartupMessages({
 })
 
 # Load the pipeline's own functions
-invisible(lapply(sort(list.files("R", pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)), source))
+# Find the pipeline folder from the location of this script, so the pipeline
+# can be run from any project folder
+PIPELINE_DIR <- local({
+  this_file <- NULL
+  for (i in rev(seq_len(sys.nframe()))) {
+    f <- sys.frame(i)$ofile
+    if (!is.null(f)) { this_file <- f; break }
+  }
+  if (is.null(this_file)) {
+    arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+    if (length(arg) > 0) this_file <- sub("^--file=", "", arg[1])
+  }
+  if (is.null(this_file)) {
+    # Not run from a file: use a value set earlier, or the working directory
+    if (exists("PIPELINE_DIR", envir = globalenv())) return(get("PIPELINE_DIR", envir = globalenv()))
+    here <- getwd()
+  } else {
+    here <- dirname(normalizePath(this_file))
+  }
+  if (dir.exists(file.path(here, "R"))) here else dirname(here)
+})
+
+invisible(lapply(sort(list.files(file.path(PIPELINE_DIR, "R"),
+                               pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE)), source))
 
 
 # 1. Material classes and starting heights -------------------------------------
