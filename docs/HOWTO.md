@@ -1,234 +1,574 @@
-# How to run the pipeline
+# How to run the pipeline, step by step
 
-The whole run is driven by `config.yml` and `Run_pipeline.R`. It pauses once,
-after step 3, for you to choose thresholds.
+This guide takes you from raw files to the final report and the handover
+table. Follow the sections in order the first time. Later runs can skip
+straight to the step you need.
+
+Contents
+
+1. What you need
+2. Set up the project folder
+3. Prepare the input files
+4. Install the packages
+5. Write config.yml
+6. Run steps 1 and 2: characterize the reference panel
+7. Curate synonyms (optional)
+8. Run step 3: score the farmer samples
+9. Choose thresholds
+10. Run step 4: classify the samples
+11. Prepare the handover table
+12. Optional tools
+13. Re-running and the cache
+14. Comparing two runs
+15. Troubleshooting
+
+---
+
+## 1. What you need
+
+- R 4.3 or later. RStudio is convenient but not required.
+- The pipeline folder (this repository).
+- For each study population:
+  - a genotype file (DArT counts, or 0/1/2 calls)
+  - a metadata file describing every sample in the genotype file
+  - optionally, distances from another tool (external pipelines)
+- Time: a panel of about 1,300 samples and 3,000 markers runs in a few
+  minutes per step.
+
+---
+
+## 2. Set up the project folder
+
+Keep the pipeline code and your data in one folder. Data and outputs go in
+their own subfolders, which git ignores.
 
 ```
-Step 1    Reference characterization   ─┐ curation
-Step 2    Threshold validation         ─┘
-Step 3    Score calculation            ─┐
-Step 3.5  pause: choose thresholds      │ assignment
-Step 4    Classification and synthesis ─┘
-tools/handover_preprocessing.R           separate, read-only
+my_pipeline/
+  Run_pipeline.R
+  config_template.yml
+  config.yml                  <- you create this (section 5)
+  R/                          pipeline steps, do not edit
+  tools/                      install script and helper tools
+  docs/
+  data/
+    maize_ss/                 <- one folder per population
+      counts.csv
+      metadata.csv
+      external_maize_DAP.csv  (optional)
+      Synonym_Decisions.csv   (optional, created in section 7)
+  output/
+    maize_ss/                 <- created by the pipeline
 ```
 
-Always run from the project root. Relative paths in `config.yml` are read from
-there.
+Points to keep in mind:
 
-## 1. Install packages
+- Always run the pipeline with the working directory set to the project
+  folder (`my_pipeline/`). In RStudio: `setwd("path/to/my_pipeline")`.
+- Use a separate data folder and a separate output folder for each
+  population. The pipeline reuses whatever it finds in the output folder.
+- File names are up to you; config.yml points to them.
 
-```r
-source("tools/install_packages.R")
-```
+---
 
-## 2. Prepare the inputs
+## 3. Prepare the input files
 
-| File | Contents |
-|---|---|
-| counts or genotype file | DArT two-row counts (first column `MarkerName`, a ref row then an alt row per marker), or one row per marker of 0/1/2 or 0/2/1 calls |
-| metadata | one row per sample (see below) |
-| `external_<name>.csv` | optional; columns `short_name_sample`, `short_name_reference` and one column named `distance` or ending in `_score` |
-| decision file | optional; created during curation (section 4) |
+### 3.1 Genotype file
 
-### Metadata
+Choose one of the formats below.
 
-One row per sample, reference and farmer samples together. The standard
-column names are below; `benchmarks/synthetic/synthetic_metadata.csv` is a
-complete example and can be used as a template. Extra columns are ignored.
+**DArT counts** (`data_format: "counts"`)
 
-| Column | Required | Contents | Used by |
+- First column: `MarkerName`.
+- One column per sample. The column header is the sample ID.
+- Two rows per marker, one after the other: reference allele counts first,
+  then alternate allele counts. Both rows carry the same marker name.
+- Counts are whole numbers. A locus with 0 reads in both rows is treated as
+  missing.
+
+| MarkerName | S001 | S002 | S003 |
 |---|---|---|---|
-| `short_name` | yes | sample ID, matching the genotype file header | every step |
-| `reference` | yes | variety name for reference samples; `None` or blank for farmer samples | every step: decides which samples are references, and groups their replicates |
-| `material_class` | no | material type of the reference, e.g. inbred, hybrid, OPV. Blank for farmer samples | dendrogram explorer (one cut height per class), handover (`Consensus_Reference_Type`) |
-| `source` | no | where a farmer sample came from, e.g. seed company, agro-dealer, market | label check in step 3.5 |
-| `purported_variety` | no | the variety a farmer sample was sold or reported as | label check in step 3.5 |
+| SNP00001 | 43 | 0 | 21 |
+| SNP00001 | 0 | 38 | 19 |
+| SNP00002 | 12 | 15 | 0 |
+| SNP00002 | 10 | 0 | 27 |
 
-The label check runs only when `source`, `purported_variety` and
-`trusted_sources` are all present.
+DArT report files carry extra columns (AlleleID, CloneID, sequence, call rate
+and so on). Remove them, so the file has `MarkerName` followed only by
+sample columns.
 
-If your file uses other names, map them in `config.yml` instead of renaming
-the columns:
+**0/1/2 calls** (`data_format: "numeric_standard"`) or **0/2/1 calls**
+(`data_format: "numeric_dart"`)
+
+- First column: the marker name.
+- One column per sample, one row per marker.
+- `numeric_standard`: 0 = ref/ref, 1 = het, 2 = alt/alt.
+- `numeric_dart`: 0 = ref/ref, 2 = het, 1 = alt/alt.
+- Missing calls: leave the cell empty or write `NA`.
+- The Allele Fraction method needs read counts, so it is skipped for these
+  formats.
+
+| MarkerName | S001 | S002 | S003 |
+|---|---|---|---|
+| SNP00001 | 0 | 2 | 1 |
+| SNP00002 | 1 |  | 2 |
+
+### 3.2 Metadata file
+
+One row per sample, reference and farmer samples together, in a CSV file.
+
+| Column | Required | What to put in it |
+|---|---|---|
+| `short_name` | yes | Sample ID, exactly as in the genotype file header |
+| `reference` | yes | For reference samples: the variety name. For farmer samples: `None` |
+| `material_class` | no | For reference samples: the material type, e.g. `inbred`, `hybrid`, `OPV`. Leave blank for farmer samples |
+| `source` | no | For farmer samples: where the sample came from, e.g. `Seed company`, `Agro-dealer` |
+| `purported_variety` | no | For farmer samples: the variety it was sold or reported as |
+
+Example:
+
+| short_name | reference | material_class | source | purported_variety |
+|---|---|---|---|---|
+| S001 | LONGE5 | OPV | | |
+| S002 | LONGE5 | OPV | | |
+| S003 | UH5051 | hybrid | | |
+| S101 | None | | Seed company | LONGE5 |
+| S102 | None | | Local market | UH5051 |
+
+Rules:
+
+- Every sample in the genotype file needs a row. Rows for samples that are
+  not in the genotype file are ignored.
+- Sample IDs must be unique.
+- Farmer samples must have `None` in the reference column. A blank cell is
+  read as a variety with an empty name.
+- Replicates of a reference variety share the same variety name.
+- Extra columns are allowed and ignored.
+- `benchmarks/synthetic/synthetic_metadata.csv` is a complete example and can
+  be used as a template.
+
+What the optional columns are used for:
+
+- `material_class`: the dendrogram explorer cuts the tree at a different
+  height for each class, and the handover table reports the type of each
+  assigned variety.
+- `source` and `purported_variety`: the label check in the threshold table
+  (section 9). It runs only when both columns exist and `trusted_sources` is
+  set in config.yml.
+
+If your columns have other names, you do not need to rename them. Map them in
+config.yml (section 5):
 
 ```yaml
 metadata_columns:
-  sample_id:         "sample"
-  reference:         "variety"
+  sample_id:         "Sample_ID"
+  reference:         "variety_code"
   material_class:    "cross_type"
-  source:            "seller_type"
+  source:            "seller"
   purported_variety: "claimed_variety"
 ```
 
-To group replicates by a different column from the one that marks references
-(for example a cleaned variety name), set `ref_names_with_reps` to that
-column.
+Replicate grouping. By default replicates are grouped by the `reference`
+column. If you keep a cleaned variety name in another column (for example
+`reference` holds `150128 BAZOOKA` and `reference_original` holds `BAZOOKA`),
+set `ref_names_with_reps: "reference_original"`. The `reference` column still
+decides which samples are references, so farmer samples need `None` there.
 
-An external file named `external_maize_DAP.csv` becomes a pipeline called
-`maize_DAP`, and that name must be listed under `pipelines:`.
+### 3.3 External distance files (optional)
 
-## 3. Set up config.yml
+Use these to add distances computed by another tool as extra methods.
 
-Copy `config_template.yml` to `config.yml` and edit the top sections:
+- File name: `external_<name>.csv`. The pipeline is named `<name>`, so
+  `external_maize_DAP.csv` becomes the pipeline `maize_DAP`.
+- Columns:
+  - `short_name_sample`: farmer sample ID
+  - `short_name_reference`: reference sample ID
+  - one distance column, named `distance` or ending in `_score`
+- Values must be distances: 0 means identical, larger means more different.
+- Include one row for every farmer-reference pair.
+- Reference-reference pairs are optional. When present they fill in the
+  separation and mixture columns for that pipeline.
 
-```yaml
-run_mode: "curation_only"     # start with curation
-metadata_file: "data/my_project/metadata.csv"
-input_file:    "data/my_project/counts.csv"
-output_dir:    "output/my_project"
-data_format: "counts"
-pipelines: ["Nei", "Allele_Fraction", "IBS"]
-```
+### 3.4 Before you continue
 
-Leave `thresholds:` empty for now. Use a separate `output_dir` for each
-population, since the pipeline reuses whatever outputs it finds there.
+- [ ] Genotype file has `MarkerName` followed only by sample columns
+- [ ] Every sample ID in the genotype header is in the metadata
+- [ ] IDs match exactly (watch for leading zeros removed by Excel)
+- [ ] Farmer samples have `None` as their reference
+- [ ] External file names start with `external_`
 
-## 4. Curate the reference panel
+---
+
+## 4. Install the packages
+
+Once per computer, from the project folder:
 
 ```r
-source("Run_pipeline.R")
+setwd("path/to/my_pipeline")
+source("tools/install_packages.R")
 ```
 
-With `run_mode: "curation_only"` this runs steps 1 and 2 and stops.
+It ends with `All packages are installed.` If it lists missing packages,
+install those by hand and run it again.
 
-In `01_Reference_Characterization_Output/`:
+---
 
-- `All_Reference_Dendrogram.pdf`: does each variety name form one block?
-- `Synonym_Candidates.csv`: proposed merges and splits, with the evidence
-- `Reference_Signatures.csv`: `Reference_Quality_Class` per bin (Resolvable,
-  Marginal or Unresolvable)
-- `Plot_QC_Attrition.pdf`, `QC_Attrition_Steps.csv`: what QC removed
-- `Diagnostic_Distribution_<method>.pdf`: within-variety distances should be
-  low and tight, between-variety distances high, with little overlap
-- `Plot_Panel_Quality_<method>.pdf`: within-bin spread against distance to the
-  nearest bin. Varieties close to the diagonal cannot support confident calls
+## 5. Write config.yml
 
-In `02_Threshold_Validation_Output/`:
+1. Copy `config_template.yml` to `config.yml` in the project folder.
+2. Edit the sections below. Everything else can stay at its default for a
+   first run.
 
-- `Threshold_Suggestions.csv`: candidate thresholds from the reference panel
-- `Plot_Threshold_Calibration.pdf`: false negative and false positive rates
+```yaml
+run_mode: "curation_only"
+force_recalculate: false
 
-### Acting on the synonym candidates
+metadata_file:    "data/maize_ss/metadata.csv"
+input_file:       "data/maize_ss/counts.csv"
+output_dir:       "output/maize_ss"
+external_pattern: "data/maize_ss/external_*.csv"
 
-1. Copy `Synonym_Candidates.csv` to the path set in `curation: decision_file`.
-2. Fill in `Breeder_Decision` as `MERGE` or `KEEP` for each row. The mapping is
-   applied for both, so a `KEEP` row must map a variety to itself.
-3. Set `force_recalculate: true` and run again. Decisions override the cut
-   height, so the curation is recorded and repeatable.
-4. Set `force_recalculate: false` once you are happy.
+data_format: "counts"
+pipelines: ["Nei", "Allele_Fraction", "IBS", "maize_DAP"]
 
-Use breeder names only. Invented labels such as `LONGE5 var a` create bins that
-external pipelines cannot match.
+thresholds:            # leave empty for now
 
-`tools/helper_dendrogram_explorer.R` proposes decisions with a separate cut
-height for each material class, taken from the `material_class` column. It
-writes `Synonym_Decisions_proposed.csv` to `Curation_Explorer_Output/`; review
-it and copy it to the decision file path to use it.
+ref_names_with_reps: "reference"
 
-## 5. Score the farmer samples
-
-Set `run_mode: "full"` and run again. Steps 1 and 2 are reused. Step 3 measures
-every farmer sample against every reference bin, and the run pauses:
-
-```
-PIPELINE PAUSED: thresholds needed for Nei, Allele_Fraction, IBS
+curation:
+  decision_file: "data/maize_ss/Synonym_Decisions.csv"
 ```
 
-## 6. Choose thresholds
+What each setting does:
 
-Everything is in `03_Score_Calculation_Output/`.
+| Setting | Meaning |
+|---|---|
+| `run_mode` | `curation_only` runs steps 1-2 and stops; `full` runs everything; `assignment_only` runs steps 3-4 |
+| `force_recalculate` | `true` reruns every step even if outputs exist (section 13) |
+| `metadata_file`, `input_file` | paths to your files, relative to the project folder |
+| `output_dir` | where results go; one per population |
+| `external_pattern` | where to look for external distance files |
+| `data_format` | `counts`, `numeric_standard` or `numeric_dart` |
+| `pipelines` | methods to use: `Nei`, `Allele_Fraction`, `IBS`, and any external names |
+| `thresholds` | one value per pipeline, filled in at section 9 |
+| `ref_names_with_reps` | metadata column that groups reference replicates |
+| `metadata_columns` | your column names, if they differ from the standard ones |
+| `initial_synonym_threshold` | Nei distance at which references are proposed as synonyms (default 0.01) |
+| `curation: decision_file` | your synonym decisions (section 7); the file does not need to exist yet |
 
-`Threshold_Decision_Table.csv` has one row per candidate threshold:
+The QC settings (`qc_call_rate`, `qc_sweep_sample`, `qc_maf`) and the
+sections below them are explained in the template.
+
+---
+
+## 6. Run steps 1 and 2: characterize the reference panel
+
+1. Check `run_mode: "curation_only"` in config.yml.
+2. In R:
+
+   ```r
+   setwd("path/to/my_pipeline")
+   source("Run_pipeline.R")
+   ```
+
+3. The run ends with:
+
+   ```
+   -> Curation complete. Pipeline stopped as requested via run_mode: 'curation_only'.
+   ```
+
+What to look at in the console:
+
+- `QC complete. Samples: ... | Markers: ...`: how many survived QC.
+- `... reference samples across ... named varieties and ... bins`.
+- One line per method from step 2, e.g.
+  `Nei: 169 testable samples, 96.4% correct at bin level`. This is how often
+  a reference replicate is matched to its own variety when hidden from the
+  panel. Values well below 90% point to a weak or messy reference panel.
+
+What to look at in `output/<population>/01_Reference_Characterization_Output/`:
+
+| File | What to check |
+|---|---|
+| `Plot_QC_Attrition.pdf`, `QC_Attrition_Steps.csv` | how many markers and samples QC removed, and which filter removed them |
+| `Plot_QC_Sample_CallRate.pdf` | call rate per sample, kept vs dropped |
+| `Sample_QC_Metrics.csv` | call rate, depth and QC flag for every sample |
+| `All_Reference_Dendrogram.pdf` | do replicates of each variety cluster together? |
+| `Synonym_Candidates.csv` | proposed merges and splits, with a verdict (section 7) |
+| `Reference_Set_Lookup_Table.csv` | each variety name and the bin it belongs to |
+| `Reference_Signatures.csv` | per bin: spread, distance to the nearest bin, `Reference_Quality_Class` |
+| `Diagnostic_Distribution_<method>.pdf` | within-variety distances should be low and tight, between-variety distances high |
+| `Plot_Panel_Quality_<method>.pdf` | bins near the diagonal cannot support confident calls |
+
+`Reference_Quality_Class`:
+
+- Resolvable: well separated from its nearest bin.
+- Marginal: close to another bin; calls to it are less certain.
+- Unresolvable: overlaps another bin; calls to it are flagged in the final
+  report.
+
+What to look at in `02_Threshold_Validation_Output/`:
+
+| File | What it shows |
+|---|---|
+| `Threshold_Suggestions.csv` | candidate thresholds from the reference panel |
+| `Plot_Threshold_Calibration.pdf` | false negative and false positive rates across thresholds |
+| `LOO_Validation_Detail.csv` | the best match for every hidden replicate |
+
+---
+
+## 7. Curate synonyms (optional)
+
+Do this when two variety names turn out to be the same material, or a
+reference accession looks contaminated.
+
+1. Open `01_Reference_Characterization_Output/Synonym_Candidates.csv`.
+2. For each row read:
+   - `Proposal_Type`: MERGE (two names, one variety) or SPLIT (one name,
+     scattered samples)
+   - `candidate_synonym` and `proposed_representative`
+   - `Verdict`, from `STRONG` to `DISTINCT - do not merge`, with
+     `UNRESOLVED` when there are too few samples
+   - supporting columns: `separability_auc` (near 0.5 = indistinguishable),
+     `bootstrap_support`, `R_consensus` (near 1 = as far apart as different
+     varieties)
+3. Fill in `Breeder_Decision` with `MERGE` or `KEEP`. Leave it blank to
+   accept the cut-height proposal for that row.
+4. Save the file to the path in `curation: decision_file`.
+5. Set `force_recalculate: true` and run `source("Run_pipeline.R")` again.
+6. Check that `Reference_Set_Lookup_Table.csv` now shows the grouping you
+   want. Then set `force_recalculate: false`.
+
+Notes:
+
+- `KEEP` keeps the variety as its own bin. `MERGE` moves it into the
+  representative's bin. Chains (A into B, B into C) are followed.
+- Use breeder names only. Labels such as `LONGE5 var a` create bins that
+  external pipelines cannot match.
+- Do not edit `Reference_Set_Lookup_Table.csv` by hand. Step 1 rewrites it.
+
+---
+
+## 8. Run step 3: score the farmer samples
+
+1. Set `run_mode: "full"` in config.yml.
+2. Run `source("Run_pipeline.R")`.
+3. Steps 1 and 2 are skipped (`[CACHED]`). Step 3 measures every farmer
+   sample against every reference bin, then the run stops with:
+
+   ```
+   PIPELINE PAUSED: thresholds needed for Nei, Allele_Fraction, maize_DAP
+   ```
+
+This pause is expected. It happens once, the first time you run step 3.
+
+---
+
+## 9. Choose thresholds
+
+A threshold is the largest distance at which a farmer sample still counts as
+a match to a reference bin. Each method has its own scale, so each needs its
+own value.
+
+1. Open `03_Score_Calculation_Output/Threshold_Decision_Table.csv`. Each row
+   is a candidate threshold for one pipeline:
+
+   | Column | Meaning |
+   |---|---|
+   | `pipeline` | the method |
+   | `candidate` | where the value comes from (null FPR, step 2, or the current config) |
+   | `threshold` | the value |
+   | `null_fpr` | share of unrelated sample-variety pairs that fall under this distance: the false-positive rate you accept |
+   | `farmer_pass` | share of farmer samples that would pass |
+   | `bin_pass_sd` | how unevenly the threshold treats the varieties; large means it favours some varieties |
+   | `youden_J` | agreement with the purported variety of trusted sources (only with `trusted_sources` set); higher is better |
+
+2. Open `Plot_Threshold_Decision.pdf`. Black is the distribution of farmer
+   best-match distances, red is the distribution for unrelated pairs. A good
+   threshold sits where the black has cleared the red.
+3. Pick one false-positive rate and use it for every method, so the methods
+   vote on equal terms. 2-3% is a reasonable range.
+4. Copy the value for that rate into config.yml, one line per pipeline:
+
+   ```yaml
+   thresholds:
+     Allele_Fraction: 0.1046
+     Nei:             0.046
+     maize_DAP:       0.0842
+   ```
+
+Notes:
+
+- Every pipeline in `pipelines:` needs a value, or the run pauses again.
+- Keywords are also accepted instead of a number: `median`, `permissive`,
+  `calibrated`, `per_variety`. A number from the table is preferred, since its
+  false-positive rate is known.
+- The same folder also has `Threshold_Decision_Sheet.csv` (the step 2 view)
+  and `Farmer_vs_Reference_Distributions.pdf`.
+- The label check needs `trusted_sources` under `threshold_support:` in
+  config.yml, for example `trusted_sources: ["Seed company"]`. Pick sources
+  you trust before looking at the agreement rates.
+
+---
+
+## 10. Run step 4: classify the samples
+
+1. Run `source("Run_pipeline.R")` again.
+2. The console shows `>>> Thresholds found: running step 4 <<<` and ends with
+   `>>> PIPELINE COMPLETED SUCCESSFULLY <<<`.
+
+Outputs in `04_Classification_Output/`:
+
+| File | Contents |
+|---|---|
+| `Final_Comprehensive_Report.csv` | one row per farmer sample, all columns |
+| `Summary_Pipeline_Metrics.csv` | pass and agreement rates per method |
+| `Plot_Consensus_Tiers.png` | samples per category |
+| `Plot_Sample_States.png` | samples per state and confidence |
+| `Plot_Pipeline_Assignment_Metrics.png` | per-method summary |
+| `Dendrogram_Tier_<n>.pdf` | farmer samples with their references, by tier |
+
+Key columns in the final report:
 
 | Column | Meaning |
 |---|---|
-| `null_fpr` | share of unrelated sample-variety pairs that fall under this distance. This is the false-positive rate you are choosing |
-| `farmer_pass` | share of farmer samples that pass |
-| `bin_pass_sd` | spread of pass rates across varieties. A large value means the threshold favours some varieties over others |
-| `youden_J` | agreement with trusted-source labels, when `trusted_sources` is set |
+| `Consensus_Label` | the assigned variety bin; `None` when the methods do not agree |
+| `Tier`, `Category` | how strong the call is (table below) |
+| `Label_<method>`, `Score_<method>`, `Pass_<method>` | each method's best bin, distance and whether it passed |
+| `Separation` | 0-1; how clearly the best bin beats the next best |
+| `Second_Component_Label`, `Second_Component_Share` | the next-best bin and its estimated share if the sample were a mixture |
+| `Match_Quality` | 0-1; 1 = as close as a replicate, 0 = as far as an unrelated variety |
+| `Adjusted_Ho`, `Diversity_Excess` | within-sample diversity, and its excess over the assigned variety |
+| `QC_Flag` | technical quality of the sample |
+| `Sample_State`, `Confidence`, `Downgrade_Reason` | the interpretation, and why a call was held back |
 
-`Plot_Threshold_Decision.pdf` shows the farmer best-match distances in black
-and the unrelated-pair distances in red. A good threshold sits where the black
-clears the red.
+| Tier | Category | Meaning |
+|---|---|---|
+| 1 | Clear Match | all methods agree and pass |
+| 1 | Clear Match (Weak) | all agree, at least one fails its threshold |
+| 2 | Predominant Match (and Weak) | a majority agrees |
+| 3 | Likely Novel (and Weak) | methods agree, but every one is beyond threshold: probably a variety not in the panel |
+| 4 | Complex Mixture | no majority, most methods pass |
+| 4 | Unassignable | no majority, most methods fail |
 
-Use the same `null_fpr` for every method, since the consensus treats the
-methods as equal votes. 2-3% is a reasonable range. Then enter the values:
+Check before moving on:
 
-```yaml
-thresholds:
-  Nei:             0.046
-  Allele_Fraction: 0.105
-  IBS:             0.084
-```
+- Are the tier counts plausible for your study?
+- In `Summary_Pipeline_Metrics.csv`, does any method pass almost nothing
+  (threshold too tight) or almost everything (too loose)?
 
-Every active pipeline needs a value. The keywords `median`, `permissive`,
-`calibrated` and `per_variety` are also accepted, but a number from the table
-comes with a known false-positive rate.
+---
 
-Other files in the same folder: `Threshold_Decision_Sheet.csv` (the step 2
-view), `Farmer_vs_Reference_Distributions.pdf` and
-`Threshold_Decision_Per_Variety.csv` (diagnostic only).
+## 11. Prepare the handover table
 
-To rebuild the table for a finished or archived run, use
-`tools/posthoc_thresholds.R`.
-
-## 7. Finish the run
-
-```r
-source("Run_pipeline.R")
-```
-
-Step 4 writes to `04_Classification_Output/`:
-
-- `Final_Comprehensive_Report.csv`: one row per farmer sample
-- `Summary_Pipeline_Metrics.csv`: pass and agreement rates per method
-- `Plot_Consensus_Tiers.png`, `Plot_Sample_States.png`
-- `Dendrogram_Tier_<n>.pdf`
-
-Check that the tier counts look plausible, and that no method passes almost
-nothing (threshold too tight) or almost everything (too loose).
-
-## 8. Handover
+The handover turns the 92-column report into a short table for analysts, with
+a codebook. It reads the pipeline outputs and writes only to
+`05_Handover_Output/`.
 
 ```r
 source("tools/handover_preprocessing.R")
-run_handover_preprocessing(scenarios_only = TRUE)      # sensitivity table only
-run_handover_preprocessing()                           # full handover
-run_handover_preprocessing(drop_pipelines = "IBS")     # without one method
+run_handover_preprocessing()
 ```
 
-Outputs in `05_Handover_Output/`:
+Other options:
 
-- `Variety_Assignment_ForAnalysis.csv` and `Variety_Assignment_Codebook.csv`:
-  the table for analysts and the definition of every column
-- `Sensitivity_DropOnePipeline.csv`: tier counts with each method dropped
-- `Relationships_*.csv`: tier behaviour against QC and reference type
-- `Threshold_Candidates.csv`
+```r
+run_handover_preprocessing(scenarios_only = TRUE)     # only the drop-one table
+run_handover_preprocessing(drop_pipelines = "IBS")    # re-derive without one method
+```
 
-The handover stops if a consensus label is not a bin in the lookup table, which
-usually means `Reference_Set_Lookup_Table.csv` was edited by hand.
+Outputs:
 
-## When to recalculate
-
-The pipeline skips any step whose outputs already exist, unless the outputs
-came from a different pipeline version. It does not watch the input files.
-
-| You changed | Set `force_recalculate: true`? |
+| File | Contents |
 |---|---|
-| a threshold | no |
-| the decision file, QC or curation settings | yes |
-| the counts or metadata file | yes |
-| the `pipelines:` list | yes |
+| `Variety_Assignment_ForAnalysis.csv` | one row per farmer sample, 24 columns with three methods |
+| `Variety_Assignment_Codebook.csv` | the meaning of every column |
+| `Variety_Assignment_RunConstants.csv` | thresholds, methods kept, version, date |
+| `Sensitivity_DropOnePipeline.csv` | tier counts with each method dropped |
+| `Relationships_*.csv` and plots | how tiers relate to QC, scores and reference type |
+| `Threshold_Candidates.csv`, `Plot_Threshold_Selection.pdf` | candidate thresholds on one scale |
 
-Set it back to `false` afterwards, or every run starts from step 1.
+The handover stops with an error if a consensus label is not a bin in
+`Reference_Set_Lookup_Table.csv`. This usually means the lookup table was
+edited by hand; use the decision file instead (section 7).
 
-## Troubleshooting
+Metadata columns such as `source` are not added to the handover table. Join
+them from your metadata on `Farmer_Sample_ID` if you need them, and read the
+IDs as text.
 
-| Symptom | Cause |
+---
+
+## 12. Optional tools
+
+**Dendrogram explorer** (`tools/helper_dendrogram_explorer.R`)
+
+- Proposes synonym decisions with a separate cut height for each
+  `material_class`.
+- Run after step 1:
+
+  ```r
+  source("tools/helper_dendrogram_explorer.R")
+  explore_reference_dendrogram()
+  ```
+
+- In an interactive session you can adjust heights (`hybrid 0.06`), plot
+  (`plot`), write (`w`) or quit (`q`).
+- Writes `Curation_Explorer_Output/Synonym_Decisions_proposed.csv`. Review
+  it, then copy it to your decision file path to use it.
+
+**Post-hoc thresholds** (`tools/posthoc_thresholds.R`)
+
+- Rebuilds the threshold table for a finished or archived run.
+- Set the values at the top of the script, then
+  `source("tools/posthoc_thresholds.R")`.
+
+---
+
+## 13. Re-running and the cache
+
+Each step is skipped when its outputs already exist in `output_dir`, unless
+the outputs came from a different pipeline version. The pipeline does not
+check whether your input files changed.
+
+| You changed | What to do |
 |---|---|
-| "Pipeline scripts not found in the 'R' folder" | not running from the project root |
-| "Missing packages: ..." | run `source("tools/install_packages.R")` |
-| pauses again after entering thresholds | a method still has no value; the message names it |
-| an external pipeline is missing | its name is not in `pipelines:`, or `external_pattern` does not match the file |
-| a method passes almost no samples | threshold on the wrong scale; check the decision table |
-| "label check: metadata has no column ..." | set `metadata_columns` in `config.yml` |
+| a threshold | run again; only step 4 reruns |
+| the decision file, QC or curation settings | `force_recalculate: true`, run, then set it back to `false` |
+| the genotype or metadata file | `force_recalculate: true` |
+| the `pipelines` list | `force_recalculate: true` |
+| nothing, but want a clean run | use a new `output_dir` |
+
+Leaving `force_recalculate: true` makes every run start from step 1.
+
+---
+
+## 14. Comparing two runs
+
+To check a rerun against an earlier one, cell by cell:
+
+```
+Rscript benchmarks/compare_outputs.R output/old_run output/new_run
+```
+
+- Every CSV found in both folders is compared. Numbers count as equal when
+  they differ by less than 1e-9 (a third argument changes this).
+- Each file is reported as `same` or `DIFF`, with the first difference.
+- Files edited by hand after the run (rounded numbers, added columns) show as
+  different; compare those columns separately.
+
+---
+
+## 15. Troubleshooting
+
+| Message or symptom | Cause and fix |
+|---|---|
+| `Pipeline scripts not found in the 'R' folder` | the working directory is not the project folder; use `setwd()` |
+| `Missing packages: ...` | run `source("tools/install_packages.R")` |
+| `Metadata file missing.` / `Input file missing.` | check the paths in config.yml |
+| `duplicated 'short_name' values in metadata` | sample IDs must be unique |
+| `Column '...' specified in config for 'ref_names_with_reps' not found` | the grouping column name does not match the metadata |
+| far more reference samples than expected | farmer samples have a blank reference; use `None` |
+| pauses again after thresholds were entered | a pipeline still has no value; the message names it |
+| an external pipeline is missing from the results | its name is not in `pipelines:`, or `external_pattern` does not match the file |
+| `label check: metadata has no 'source' ... column` | add the column or map it under `metadata_columns` |
+| a method passes almost no samples | threshold on the wrong scale; recheck the decision table |
 | sample IDs lose leading zeros in your own analysis | read them as text, e.g. `colClasses = c(Farmer_Sample_ID = "character")` |
