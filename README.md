@@ -39,49 +39,85 @@ synonyms by material class.
 | 0/2/1 genotype calls (DArT coding) | `numeric_dart` | allele fraction method is skipped |
 | External distances | `external_<name>.csv` | farmer-by-reference distances from any other tool |
 
-## Quick start
+## Install
 
-Keep the pipeline in one folder and each study in its own project folder.
-Runs read and write only inside the project folder.
+SNPRelate and impute come from Bioconductor, so install them first:
 
 ```r
-pipeline <- "C:/tools/consensus_pipeline"   # wherever you saved this folder
-
-# once per computer
-source(file.path(pipeline, "tools/install_packages.R"))
-
-# once per study: creates data/, output/ and config.yml
-source(file.path(pipeline, "tools/new_project.R"))
-new_project("D:/projects/maize_ss")
-
-# put your files in data/, edit config.yml, then
-setwd("D:/projects/maize_ss")
-source(file.path(pipeline, "Run_pipeline.R"))   # steps 1-2, or 1-3 and a pause for thresholds
-# enter thresholds in config.yml, then
-source(file.path(pipeline, "Run_pipeline.R"))   # step 4
+install.packages(c("BiocManager", "remotes"))
+BiocManager::install(c("SNPRelate", "impute"))
+remotes::install_github("<github-user>/consensuspipeline")   # address set at release
 ```
+
+## Try it on the example data
+
+The package ships a simulated panel of 245 samples on 2,000 markers, with an
+answer key, covering clean matches, synonyms, varieties missing from the
+reference set, mixtures and failed samples.
+
+```r
+library(consensuspipeline)
+new_project("demo", example = TRUE)   # creates demo/ with the data and a config
+```
+
+Open `demo/demo.Rproj` in RStudio and follow `run_analysis.R`. The example
+files are also available directly through `example_data()`, and
+`example_data("synthetic_metadata.csv")` doubles as a metadata template.
+
+## Quick start with your own data
+
+```r
+library(consensuspipeline)
+new_project("D:/projects/maize_ss")   # creates the project folder
+```
+
+Put your files in `data/`, edit `config.yml`, open `maize_ss.Rproj`, then:
+
+```r
+run_pipeline()   # steps 1-2, or 1-3 and a pause for thresholds
+# enter thresholds in config.yml, then
+run_pipeline()   # step 4
+run_handover()   # short table and codebook for analysts
+```
+
+Each study keeps its settings, data and results in its own folder; the package
+itself is never written to.
 
 [docs/HOWTO.md](docs/HOWTO.md) walks through a full run, and
 [docs/methods.md](docs/methods.md) describes the methods.
 
+## Functions
+
+| Function | Use |
+|---|---|
+| `new_project()` | create a project folder (optionally with the example data) |
+| `run_pipeline()` | run the pipeline from the project's config.yml |
+| `run_handover()` | build the handover table and codebook |
+| `explore_reference_dendrogram()` | propose synonyms with a cut height per material class |
+| `posthoc_thresholds()` | rebuild the threshold table for an existing run |
+| `compare_runs()` | compare the outputs of two runs |
+| `example_data()` | locate the example files |
+
 ## Repository layout
 
 ```
-Run_pipeline.R          runs the pipeline from config.yml
-config_template.yml     settings, with defaults
-R/                      pipeline steps (00 holds the shared distance functions)
-tools/                  install, new project, handover, dendrogram explorer, post-hoc thresholds
-benchmarks/             synthetic data, benchmark configs and checking scripts
-docs/                   how-to and methods
+R/                  package code (00-05 are the pipeline steps)
+inst/extdata/       example data
+inst/templates/     config, run script and RStudio project templates
+tests/              automated tests, including a full run on the example data
+docs/               user guide and methods
+data-raw/           script that generates the example data
+dev/                benchmark tools for checking changes to the code
 ```
 
-## Benchmarks
+## Development
 
-`benchmarks/` holds a simulated panel with known answers in every input
-format, and scripts to run it and compare outputs between versions of the
-code. See [benchmarks/README.md](benchmarks/README.md).
+`tests/` runs on every change: unit tests for the distances and the tier rules,
+and a full run on the example data checked against stored calls. `dev/` holds
+benchmark tools that compare every output of a run with a reference run; see
+[dev/README.md](dev/README.md).
 
 ## Requirements
 
-R 4.3 or later, with tidyverse, reshape2, RColorBrewer, dendextend, yaml,
-snpReady and SNPRelate (Bioconductor). `tools/install_packages.R` installs them.
+R 4.3 or later. Dependencies (dplyr, tidyr, ggplot2, dendextend, reshape2,
+RColorBrewer, yaml, snpReady, SNPRelate) are installed with the package.

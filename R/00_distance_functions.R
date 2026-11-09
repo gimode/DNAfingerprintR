@@ -44,17 +44,6 @@ pipeline_display_name <- function(p, config = NULL) {
 }
 
 
-# Attach packages, stopping with one clear message if any are missing
-load_packages <- function(pkgs) {
-  missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(missing) > 0) {
-    stop("Missing packages: ", paste(missing, collapse = ", "),
-         ". Run source(\"tools/install_packages.R\") first.", call. = FALSE)
-  }
-  for (pkg in pkgs) library(pkg, character.only = TRUE)
-}
-
-
 # Columns that hold sample, marker or variety names. These are always read as
 # text, which is necessary to keep leading zeros and to make IDs from
 # different files match.
@@ -336,11 +325,6 @@ calc_ibs_distance <- function(geno,
   if (is.null(sample_ids)) sample_ids <- rownames(geno)
 
   geno <- geno[sample_ids, , drop = FALSE]
-
-  # SNPRelate is attached by the step scripts before this runs
-  if (!exists("snpgdsCreateGeno")) {
-    stop("SNPRelate is not attached. Call the script's install_and_load_* helper first.")
-  }
 
   gds_file <- file.path(work_dir, paste0("temp_ibs_", basename(tempfile("")), ".gds"))
 

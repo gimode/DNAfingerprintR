@@ -1,9 +1,23 @@
 # News
 
-## Unreleased (pipeline version 2.1.0)
+## 2.1.0
 
-Cleanup for public release. Assignments are unchanged on every benchmark;
+First release as an R package. Assignments are unchanged on every benchmark;
 the outputs that change are noted below.
+
+- Installed as the `consensuspipeline` package. `run_pipeline()`,
+  `run_handover()`, `explore_reference_dendrogram()`, `posthoc_thresholds()`
+  and `compare_runs()` replace the scripts, so no paths to the pipeline are
+  needed. `run_pipeline()` returns `"paused"` at the threshold pause instead
+  of stopping with an error.
+- `new_project()` creates a project folder with `data/`, `output/`,
+  `config.yml`, an RStudio project file and `run_analysis.R`.
+  `new_project(example = TRUE)` sets up a ready-to-run project on the example
+  data, which ships in `inst/extdata/example/` (`example_data()`).
+- Automated tests in `tests/`: distances against direct calculations, the tier
+  rules, metadata mapping, project setup, and a full run on the example data
+  checked against stored calls. Benchmark tools moved to `dev/`, the example
+  data generator to `data-raw/`.
 
 - IBS keeps loci that are monomorphic among the samples in the call. SNPRelate
   drops them by default, so step 1 (references only) used fewer loci than
@@ -13,11 +27,8 @@ the outputs that change are noted below.
   IBS scores and all calls on the benchmarks are unchanged.
 - Scripts rewritten with short comments; the reasoning moved to
   `docs/methods.md`, and the run guide to `docs/HOWTO.md`.
-- The pipeline runs from a separate project folder holding config.yml, data
-  and outputs, so the pipeline folder is never written to.
-  `tools/new_project.R` sets up a project folder.
-- Helper scripts moved to `tools/`. Added `tools/install_packages.R` and
-  `config_template.yml`. Scripts no longer install packages while running.
+- Each study runs from its own project folder holding config.yml, data and
+  outputs.
 - Pipeline names in dendrogram labels are shown as written in the config, with
   an optional `pipeline_labels` setting for short names.
 - Metadata columns have standard names (`short_name`, `reference`,

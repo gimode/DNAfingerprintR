@@ -5,7 +5,7 @@
 #              panel with each pipeline and prepares the threshold review.
 #
 # Workflow:
-#   1. Load libraries and data
+#   1. Load data
 #   2. Assignment pipelines (IBS, Nei, Allele Fraction, external)
 #   3. Diagnostics for the threshold review
 #   4. Run step 3
@@ -15,14 +15,7 @@
 # ==============================================================================
 
 
-# 1. Load libraries and data ---------------------------------------------------
-
-# Attach the packages used in step 3
-install_and_load_scoring_packages <- function() {
-  cat("--- Loading packages ---\n")
-  load_packages(c("tidyverse", "reshape2", "SNPRelate", "ggplot2"))
-}
-
+# 1. Load data ---------------------------------------------------
 
 # Load the filtered data, lookup table and metadata written by step 1
 load_phase1_data_for_scoring <- function(input_dir, metadata_file, rep_col = NULL,
@@ -522,7 +515,6 @@ run_score_calculation <- function(config) {
   run_af        <- pipeline_conf$run_af
   data_format   <- pipeline_conf$data_format %||% config$data_format
 
-  install_and_load_scoring_packages()
   phase1_data <- load_phase1_data_for_scoring(input_dir, config$metadata_file,
                                               config$ref_names_with_reps,
                                               config$metadata_columns)
@@ -609,13 +601,4 @@ run_score_calculation <- function(config) {
   )
 
   cat("\n--- STEP 3 COMPLETE ---\n")
-}
-
-
-# Manual run -------------------------------------------------------------------
-if (FALSE) {
-  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
-  config <- yaml::read_yaml("config.yml")
-  source("R/00_distance_functions.R")
-  run_score_calculation(config)
 }

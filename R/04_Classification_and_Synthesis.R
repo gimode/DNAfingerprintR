@@ -6,7 +6,7 @@
 #              needed to interpret it.
 #
 # Workflow:
-#   1. Load libraries and data
+#   1. Load data
 #   2. Threshold resolution
 #   3. Bin-level scoring per pipeline
 #   4. Consensus geometry
@@ -27,14 +27,7 @@
 # ==============================================================================
 
 
-# 1. Load libraries and data ---------------------------------------------------
-
-# Attach the packages used in step 4
-install_and_load_classification_packages <- function() {
-  cat("--- Loading packages ---\n")
-  load_packages(c("tidyverse", "ggplot2", "dendextend", "RColorBrewer"))
-}
-
+# 1. Load data ---------------------------------------------------
 
 # Read a CSV if it exists, otherwise return NULL
 read_optional_csv <- function(path, label) {
@@ -793,7 +786,6 @@ run_classification <- function(config) {
   output_dir       <- file.path(config$output_dir, "04_Classification_Output")
 
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
-  install_and_load_classification_packages()
 
   pipeline_conf <- readRDS(file.path(input_dir_counts, "pipeline_config.rds"))
   data_format   <- pipeline_conf$data_format %||% config$data_format
@@ -1224,13 +1216,4 @@ run_classification <- function(config) {
   }
 
   cat("\n--- STEP 4 COMPLETE ---\n")
-}
-
-
-# Manual run -------------------------------------------------------------------
-if (FALSE) {
-  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
-  config <- yaml::read_yaml("config.yml")
-  source("R/00_distance_functions.R")
-  run_classification(config)
 }

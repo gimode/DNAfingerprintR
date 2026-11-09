@@ -1,0 +1,21 @@
+test_that("new_project creates the folder layout without overwriting", {
+  p <- file.path(tempdir(), "proj_test")
+  unlink(p, recursive = TRUE)
+  suppressMessages(new_project(p))
+  expect_true(all(file.exists(file.path(p, c("config.yml", "run_analysis.R", "proj_test.Rproj")))))
+  expect_true(dir.exists(file.path(p, "data")))
+  writeLines("edited", file.path(p, "config.yml"))
+  suppressMessages(new_project(p))
+  expect_equal(readLines(file.path(p, "config.yml")), "edited")
+})
+
+test_that("the example project has data and a working config", {
+  p <- file.path(tempdir(), "demo_test")
+  unlink(p, recursive = TRUE)
+  suppressMessages(new_project(p, example = TRUE))
+  cfg <- yaml::read_yaml(file.path(p, "config.yml"))
+  expect_equal(cfg$pipelines, c("Nei", "Allele_Fraction", "IBS", "SYN_EXT"))
+  expect_true(file.exists(file.path(p, cfg$input_file)))
+  expect_true(file.exists(file.path(p, cfg$metadata_file)))
+  expect_length(cfg$threshold_support$similar_families, 2)
+})

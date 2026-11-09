@@ -1,0 +1,39 @@
+Package: consensuspipeline
+Title: Consensus Variety Identification from SNP Data
+Version: 2.1.0
+Authors@R: person("Davis", "Gimode", email = "d.gimode@cgiar.org",
+                  role = c("aut", "cre"))
+Description: Identifies crop varieties in farmer or market samples by comparing
+    them with a reference panel of known varieties. Several distance methods
+    (Nei, identity by state, allele fraction and distances from other tools)
+    each vote on the best match, and the votes are combined into a consensus
+    call with match quality, mixture evidence and a confidence level. Accepts
+    DArT read counts or 0/1/2 genotype calls, and includes reference panel
+    curation, threshold calibration and a handover table for analysts.
+License: file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Depends: R (>= 4.3)
+Imports:
+    dendextend,
+    dplyr,
+    ggplot2,
+    graphics,
+    grDevices,
+    RColorBrewer,
+    reshape2,
+    rlang,
+    scales,
+    SNPRelate,
+    snpReady,
+    stats,
+    tibble,
+    tidyr,
+    utils,
+    yaml
+Suggests:
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Remotes: cran/snpReady
+biocViews:

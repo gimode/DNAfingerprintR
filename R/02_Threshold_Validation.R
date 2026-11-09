@@ -5,7 +5,7 @@
 #              leave-one-out matching and suggests distance thresholds.
 #
 # Workflow:
-#   1. Load libraries and data
+#   1. Load data
 #   2. Leave-one-out validation
 #   3. Scale constants
 #   4. Threshold calibration
@@ -17,14 +17,7 @@
 # ==============================================================================
 
 
-# 1. Load libraries and data ---------------------------------------------------
-
-# Attach the packages used in step 2
-install_and_load_validation_packages <- function() {
-  cat("--- Loading packages ---\n")
-  load_packages(c("tidyverse", "reshape2", "SNPRelate", "ggplot2"))
-}
-
+# 1. Load data ---------------------------------------------------
 
 # Reference metadata and bin lookup for the samples that passed step 1
 load_reference_metadata <- function(input_dir, metadata_file, rep_col = NULL, columns = NULL) {
@@ -488,7 +481,6 @@ run_threshold_validation <- function(config) {
   if (!file.exists(config_path)) stop("pipeline_config.rds not found. Run Step 1 first.")
   pipeline_conf <- readRDS(config_path)
 
-  install_and_load_validation_packages()
 
   meta <- load_reference_metadata(input_dir, config$metadata_file, config$ref_names_with_reps,
                                   config$metadata_columns)
@@ -539,13 +531,4 @@ run_threshold_validation <- function(config) {
   generate_validation_report(validation_df, calib, 0.95, output_dir)
 
   cat("\n--- STEP 2 COMPLETE ---\n")
-}
-
-
-# Manual run -------------------------------------------------------------------
-if (FALSE) {
-  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
-  config <- yaml::read_yaml("config.yml")
-  source("R/00_distance_functions.R")
-  run_threshold_validation(config)
 }

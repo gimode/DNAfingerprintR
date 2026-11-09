@@ -1,0 +1,8 @@
+^dev$
+^data-raw$
+^docs$
+^.*\.Rproj$
+^\.Rproj\.user$
+^config\.yml$
+^output$
+^data$

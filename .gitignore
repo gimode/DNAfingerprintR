@@ -3,18 +3,19 @@ config.yml
 *.bak
 
 # Data and results
-data/
+/data/
 *_output*/
-output/
-out/
-benchmarks/baseline/
-benchmarks/local/
+/output/
+/out/
+dev/baseline/
+dev/local/
 
 # R session files
 .Rhistory
 .RData
 .Rproj.user/
 *.Rproj
+!inst/templates/project.Rproj
 
 # Office files and OS clutter
 *.docx

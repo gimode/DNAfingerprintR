@@ -5,7 +5,7 @@
 #              varieties and summarises how distinct each variety is.
 #
 # Workflow:
-#   1. Load libraries and data
+#   1. Load data
 #   2. Quality control
 #   3. Reference distance matrices
 #   4. Synonym evidence
@@ -17,14 +17,7 @@
 # ==============================================================================
 
 
-# 1. Load libraries and data ---------------------------------------------------
-
-# Attach the packages used in step 1
-install_and_load_packages <- function() {
-  cat("--- Loading packages ---\n")
-  load_packages(c("tidyverse", "snpReady", "RColorBrewer", "dendextend", "reshape2", "SNPRelate", "ggplot2"))
-}
-
+# 1. Load data ---------------------------------------------------
 
 # Convert 0/1/2 or 0/2/1 calls into two-row counts with a depth of 2 per locus
 numeric_to_synthetic_counts <- function(geno_mat, format_type) {
@@ -1614,7 +1607,6 @@ run_reference_characterization <- function(config) {
   output_dir <- file.path(config$output_dir, "01_Reference_Characterization_Output")
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
 
-  install_and_load_packages()
 
   ccfg <- config$curation %||% list()
   dcfg <- config$distance %||% list()
@@ -1795,13 +1787,4 @@ run_reference_characterization <- function(config) {
   )
 
   cat("\n--- STEP 1 COMPLETE ---\n")
-}
-
-
-# Manual run -------------------------------------------------------------------
-if (FALSE) {
-  if (!requireNamespace("yaml", quietly = TRUE)) stop("Package 'yaml' is missing. Run source(\"tools/install_packages.R\") first.")
-  config <- yaml::read_yaml("config.yml")
-  source("R/00_distance_functions.R")
-  run_reference_characterization(config)
 }
