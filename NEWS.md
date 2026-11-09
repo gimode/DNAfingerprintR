@@ -13,6 +13,9 @@ the outputs that change are noted below.
   IBS scores and all calls on the benchmarks are unchanged.
 - Scripts rewritten with short comments; the reasoning moved to
   `docs/methods.md`, and the run guide to `docs/HOWTO.md`.
+- The pipeline runs from a separate project folder holding config.yml, data
+  and outputs, so the pipeline folder is never written to.
+  `tools/new_project.R` sets up a project folder.
 - Helper scripts moved to `tools/`. Added `tools/install_packages.R` and
   `config_template.yml`. Scripts no longer install packages while running.
 - Pipeline names in dendrogram labels are shown as written in the config, with

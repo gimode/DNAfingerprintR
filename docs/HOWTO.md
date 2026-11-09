@@ -7,7 +7,7 @@ straight to the step you need.
 Contents
 
 1. What you need
-2. Set up the project folder
+2. Set up the folders
 3. Prepare the input files
 4. Install the packages
 5. Write config.yml
@@ -27,7 +27,7 @@ Contents
 ## 1. What you need
 
 - R 4.3 or later. RStudio is convenient but not required.
-- The pipeline folder (this repository).
+- The pipeline folder (this repository), saved anywhere on your computer.
 - For each study population:
   - a genotype file (DArT counts, or 0/1/2 calls)
   - a metadata file describing every sample in the genotype file
@@ -37,36 +37,59 @@ Contents
 
 ---
 
-## 2. Set up the project folder
+## 2. Set up the folders
 
-Keep the pipeline code and your data in one folder. Data and outputs go in
-their own subfolders, which git ignores.
+Keep the pipeline in one folder and each study in its own project folder.
+Runs never write to the pipeline folder, so it can be updated or shared
+without touching your work.
 
 ```
-my_pipeline/
+C:/tools/consensus_pipeline/      <- the pipeline; do not edit or add files
   Run_pipeline.R
   config_template.yml
-  config.yml                  <- you create this (section 5)
-  R/                          pipeline steps, do not edit
-  tools/                      install script and helper tools
-  docs/
+  R/  tools/  docs/  benchmarks/
+
+D:/projects/maize_ss/             <- one project folder per study
+  config.yml                      <- settings for this study (section 5)
   data/
-    maize_ss/                 <- one folder per population
-      counts.csv
-      metadata.csv
-      external_maize_DAP.csv  (optional)
-      Synonym_Decisions.csv   (optional, created in section 7)
-  output/
-    maize_ss/                 <- created by the pipeline
+    counts.csv
+    metadata.csv
+    external_maize_DAP.csv        (optional)
+    Synonym_Decisions.csv         (optional, section 7)
+  output/                         <- written by the pipeline
 ```
+
+The paths above are examples; use any locations you like.
+
+To create a project folder with `data/`, `output/` and a `config.yml` copied
+from the template:
+
+```r
+source("C:/tools/consensus_pipeline/tools/new_project.R")
+new_project("D:/projects/maize_ss")
+```
+
+Then copy your input files into `data/`.
 
 Points to keep in mind:
 
-- Always run the pipeline with the working directory set to the project
-  folder (`my_pipeline/`). In RStudio: `setwd("path/to/my_pipeline")`.
-- Use a separate data folder and a separate output folder for each
-  population. The pipeline reuses whatever it finds in the output folder.
+- Use one project folder per study or population. The pipeline reuses
+  whatever outputs it finds in the output folder.
+- Every path in `config.yml` is relative to the project folder.
 - File names are up to you; config.yml points to them.
+
+### How to run anything
+
+All commands in this guide follow the same pattern: set the working directory
+to the project folder, then source a script from the pipeline folder.
+
+```r
+setwd("D:/projects/maize_ss")
+source("C:/tools/consensus_pipeline/Run_pipeline.R")
+```
+
+In the rest of this guide, "run the pipeline" means these two lines. The
+working directory only needs setting once per R session.
 
 ---
 
@@ -200,11 +223,10 @@ Use these to add distances computed by another tool as extra methods.
 
 ## 4. Install the packages
 
-Once per computer, from the project folder:
+Once per computer:
 
 ```r
-setwd("path/to/my_pipeline")
-source("tools/install_packages.R")
+source("C:/tools/consensus_pipeline/tools/install_packages.R")
 ```
 
 It ends with `All packages are installed.` If it lists missing packages,
@@ -214,7 +236,9 @@ install those by hand and run it again.
 
 ## 5. Write config.yml
 
-1. Copy `config_template.yml` to `config.yml` in the project folder.
+1. Open `config.yml` in the project folder. `new_project()` created it from
+   the template; otherwise copy `config_template.yml` from the pipeline
+   folder.
 2. Edit the sections below. Everything else can stay at its default for a
    first run.
 
@@ -222,10 +246,10 @@ install those by hand and run it again.
 run_mode: "curation_only"
 force_recalculate: false
 
-metadata_file:    "data/maize_ss/metadata.csv"
-input_file:       "data/maize_ss/counts.csv"
-output_dir:       "output/maize_ss"
-external_pattern: "data/maize_ss/external_*.csv"
+metadata_file:    "data/metadata.csv"
+input_file:       "data/counts.csv"
+output_dir:       "output"
+external_pattern: "data/external_*.csv"
 
 data_format: "counts"
 pipelines: ["Nei", "Allele_Fraction", "IBS", "maize_DAP"]
@@ -235,7 +259,7 @@ thresholds:            # leave empty for now
 ref_names_with_reps: "reference"
 
 curation:
-  decision_file: "data/maize_ss/Synonym_Decisions.csv"
+  decision_file: "data/Synonym_Decisions.csv"
 ```
 
 What each setting does:
@@ -245,7 +269,7 @@ What each setting does:
 | `run_mode` | `curation_only` runs steps 1-2 and stops; `full` runs everything; `assignment_only` runs steps 3-4 |
 | `force_recalculate` | `true` reruns every step even if outputs exist (section 13) |
 | `metadata_file`, `input_file` | paths to your files, relative to the project folder |
-| `output_dir` | where results go; one per population |
+| `output_dir` | where results go, inside the project folder |
 | `external_pattern` | where to look for external distance files |
 | `data_format` | `counts`, `numeric_standard` or `numeric_dart` |
 | `pipelines` | methods to use: `Nei`, `Allele_Fraction`, `IBS`, and any external names |
@@ -263,11 +287,11 @@ sections below them are explained in the template.
 ## 6. Run steps 1 and 2: characterize the reference panel
 
 1. Check `run_mode: "curation_only"` in config.yml.
-2. In R:
+2. Run the pipeline:
 
    ```r
-   setwd("path/to/my_pipeline")
-   source("Run_pipeline.R")
+   setwd("D:/projects/maize_ss")
+   source("C:/tools/consensus_pipeline/Run_pipeline.R")
    ```
 
 3. The run ends with:
@@ -334,7 +358,7 @@ reference accession looks contaminated.
 3. Fill in `Breeder_Decision` with `MERGE` or `KEEP`. Leave it blank to
    accept the cut-height proposal for that row.
 4. Save the file to the path in `curation: decision_file`.
-5. Set `force_recalculate: true` and run `source("Run_pipeline.R")` again.
+5. Set `force_recalculate: true` and run the pipeline again.
 6. Check that `Reference_Set_Lookup_Table.csv` now shows the grouping you
    want. Then set `force_recalculate: false`.
 
@@ -351,7 +375,7 @@ Notes:
 ## 8. Run step 3: score the farmer samples
 
 1. Set `run_mode: "full"` in config.yml.
-2. Run `source("Run_pipeline.R")`.
+2. Run the pipeline.
 3. Steps 1 and 2 are skipped (`[CACHED]`). Step 3 measures every farmer
    sample against every reference bin, then the run stops with:
 
@@ -412,7 +436,7 @@ Notes:
 
 ## 10. Run step 4: classify the samples
 
-1. Run `source("Run_pipeline.R")` again.
+1. Run the pipeline again.
 2. The console shows `>>> Thresholds found: running step 4 <<<` and ends with
    `>>> PIPELINE COMPLETED SUCCESSFULLY <<<`.
 
@@ -465,7 +489,8 @@ a codebook. It reads the pipeline outputs and writes only to
 `05_Handover_Output/`.
 
 ```r
-source("tools/handover_preprocessing.R")
+setwd("D:/projects/maize_ss")
+source("C:/tools/consensus_pipeline/tools/handover_preprocessing.R")
 run_handover_preprocessing()
 ```
 
@@ -506,7 +531,7 @@ IDs as text.
 - Run after step 1:
 
   ```r
-  source("tools/helper_dendrogram_explorer.R")
+  source("C:/tools/consensus_pipeline/tools/helper_dendrogram_explorer.R")
   explore_reference_dendrogram()
   ```
 
@@ -519,7 +544,8 @@ IDs as text.
 
 - Rebuilds the threshold table for a finished or archived run.
 - Set the values at the top of the script, then
-  `source("tools/posthoc_thresholds.R")`.
+  `source("C:/tools/consensus_pipeline/tools/posthoc_thresholds.R")` with the
+  working directory set to the project folder.
 
 ---
 
@@ -543,10 +569,17 @@ Leaving `force_recalculate: true` makes every run start from step 1.
 
 ## 14. Comparing two runs
 
-To check a rerun against an earlier one, cell by cell:
+To check a rerun against an earlier one, cell by cell, in R:
+
+```r
+system2("Rscript", c("C:/tools/consensus_pipeline/benchmarks/compare_outputs.R",
+                     "D:/projects/old_run/output", "D:/projects/maize_ss/output"))
+```
+
+or from a terminal:
 
 ```
-Rscript benchmarks/compare_outputs.R output/old_run output/new_run
+Rscript C:/tools/consensus_pipeline/benchmarks/compare_outputs.R old_output_folder new_output_folder
 ```
 
 - Every CSV found in both folders is compared. Numbers count as equal when
@@ -561,8 +594,9 @@ Rscript benchmarks/compare_outputs.R output/old_run output/new_run
 
 | Message or symptom | Cause and fix |
 |---|---|
-| `Pipeline scripts not found in the 'R' folder` | the working directory is not the project folder; use `setwd()` |
-| `Missing packages: ...` | run `source("tools/install_packages.R")` |
+| `No config.yml in the working directory` | set the working directory to the project folder with `setwd()` |
+| `Pipeline scripts not found in ...` | the pipeline folder is incomplete; copy it again |
+| `Missing packages: ...` | run `tools/install_packages.R` from the pipeline folder |
 | `Metadata file missing.` / `Input file missing.` | check the paths in config.yml |
 | `duplicated 'short_name' values in metadata` | sample IDs must be unique |
 | `Column '...' specified in config for 'ref_names_with_reps' not found` | the grouping column name does not match the metadata |

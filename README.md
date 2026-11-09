@@ -41,19 +41,28 @@ synonyms by material class.
 
 ## Quick start
 
-```r
-# once
-source("tools/install_packages.R")
+Keep the pipeline in one folder and each study in its own project folder.
+Runs read and write only inside the project folder.
 
-# copy config_template.yml to config.yml and set your file paths, then
-source("Run_pipeline.R")    # runs steps 1-3 and pauses for thresholds
+```r
+pipeline <- "C:/tools/consensus_pipeline"   # wherever you saved this folder
+
+# once per computer
+source(file.path(pipeline, "tools/install_packages.R"))
+
+# once per study: creates data/, output/ and config.yml
+source(file.path(pipeline, "tools/new_project.R"))
+new_project("D:/projects/maize_ss")
+
+# put your files in data/, edit config.yml, then
+setwd("D:/projects/maize_ss")
+source(file.path(pipeline, "Run_pipeline.R"))   # steps 1-2, or 1-3 and a pause for thresholds
 # enter thresholds in config.yml, then
-source("Run_pipeline.R")    # runs step 4
+source(file.path(pipeline, "Run_pipeline.R"))   # step 4
 ```
 
-Run everything from the project root. [docs/HOWTO.md](docs/HOWTO.md) walks
-through a full run, and [docs/methods.md](docs/methods.md) describes the
-methods.
+[docs/HOWTO.md](docs/HOWTO.md) walks through a full run, and
+[docs/methods.md](docs/methods.md) describes the methods.
 
 ## Repository layout
 
@@ -61,7 +70,7 @@ methods.
 Run_pipeline.R          runs the pipeline from config.yml
 config_template.yml     settings, with defaults
 R/                      pipeline steps (00 holds the shared distance functions)
-tools/                  install script, handover, dendrogram explorer, post-hoc thresholds
+tools/                  install, new project, handover, dendrogram explorer, post-hoc thresholds
 benchmarks/             synthetic data, benchmark configs and checking scripts
 docs/                   how-to and methods
 ```
