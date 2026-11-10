@@ -14,6 +14,10 @@ the outputs that change are noted below.
   `config.yml`, an RStudio project file and `run_analysis.R`.
   `new_project(example = TRUE)` sets up a ready-to-run project on the example
   data, which ships in `inst/extdata/example/` (`example_data()`).
+- `run_app()` opens a Shiny app with a tab for each step: project set-up,
+  input checks and settings, synonym decisions, an interactive threshold
+  plot, and results with downloads. It writes to the same `config.yml` and
+  `output/`, and gives the same outputs as `run_pipeline()`.
 - Automated tests in `tests/`: distances against direct calculations, the tier
   rules, metadata mapping, project setup, and a full run on the example data
   checked against stored calls. Benchmark tools moved to `dev/`, the example

@@ -80,6 +80,10 @@ run_pipeline()   # step 4
 run_handover()   # short table and codebook for analysts
 ```
 
+Or do the same with buttons: `run_app()` opens an app with a tab for each
+step, including an interactive plot for choosing thresholds (needs the shiny
+and DT packages).
+
 Each study keeps its settings, data and results in its own folder; the package
 itself is never written to.
 
@@ -92,6 +96,7 @@ itself is never written to.
 |---|---|
 | `new_project()` | create a project folder (optionally with the example data) |
 | `run_pipeline()` | run the pipeline from the project's config.yml |
+| `run_app()` | the same steps in a point-and-click app |
 | `run_handover()` | build the handover table and codebook |
 | `explore_reference_dendrogram()` | propose synonyms with a cut height per material class |
 | `posthoc_thresholds()` | rebuild the threshold table for an existing run |
@@ -120,4 +125,5 @@ benchmark tools that compare every output of a run with a reference run; see
 ## Requirements
 
 R 4.3 or later. Dependencies (dplyr, tidyr, ggplot2, dendextend, reshape2,
-RColorBrewer, yaml, snpReady, SNPRelate) are installed with the package.
+RColorBrewer, yaml, snpReady, SNPRelate) are installed with the package; the
+app also needs shiny and DT.

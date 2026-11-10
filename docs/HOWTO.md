@@ -78,7 +78,8 @@ new_project("demo", example = TRUE)
 
 This creates a `demo` folder with the example data in `data/` and a
 `config.yml` already set up for it. Open `demo/demo.Rproj` in RStudio, then
-follow sections 7 to 12 using `run_analysis.R`. The suggested thresholds for
+follow sections 7 to 12 using `run_analysis.R`. To do the same with buttons, run
+`run_app("demo")` (section 13). The suggested thresholds for
 section 10 are at the top of `config.yml`.
 
 `example_data()` gives the location of the example files, for example
@@ -543,6 +544,45 @@ IDs as text.
 ---
 
 ## 13. Optional tools
+
+**The app**
+
+- A point-and-click version of sections 6 to 12. Needs two more packages,
+  once per computer:
+
+  ```r
+  install.packages(c("shiny", "DT"))
+  ```
+
+- Open it from the project folder (or give the folder):
+
+  ```r
+  run_app()                            # the current project
+  run_app("D:/projects/maize_ss")      # another project
+  ```
+
+- The tabs follow the steps:
+  1. **Project**: open a project, or create an empty or example one; shows
+     which steps have outputs.
+  2. **Data and settings**: pick the genotype and metadata files, the
+     format, the methods and the metadata columns. The checks table flags
+     problems before you run anything. *Save settings* writes them to
+     `config.yml`.
+  3. **Curation**: runs steps 1-2 and lists the synonym candidates.
+     Double-click a `Breeder_Decision` cell, type MERGE or KEEP, save, and
+     run steps 1-2 again to apply them.
+  4. **Thresholds**: runs step 3, then plots each method's farmer best-match
+     distances (black) against unrelated pairs (red). Move the
+     false-positive slider, adjust any value, and *Save thresholds*.
+  5. **Results**: runs step 4 and the handover, with counts by category and
+     downloads of the final report, handover table and codebook.
+- Every button runs its step again from scratch; the cache and `run_mode`
+  apply only to `run_pipeline()`.
+- Everything is saved in `config.yml` and `output/`, so you can switch
+  between the app and the console at any point. Comments in `config.yml`
+  are kept.
+- The output of each run is under *Log of the last run* at the bottom of the
+  page.
 
 **Dendrogram explorer**
 
