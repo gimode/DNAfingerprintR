@@ -14,13 +14,14 @@ user guide (\code{vignette("DNAfingerprintR")}) for a full walk-through.
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/<github-user>/DNAfingerprintR}
-  \item Report bugs at \url{https://github.com/<github-user>/DNAfingerprintR/issues}
+  \item \url{https://gimode.github.io/DNAfingerprintR}
+  \item \url{https://github.com/gimode/DNAfingerprintR}
+  \item Report bugs at \url{https://github.com/gimode/DNAfingerprintR/issues}
 }
 
 }
 \author{
-\strong{Maintainer}: Davis Gimode \email{d.gimode@cgiar.org}
+\strong{Maintainer}: Davis Gimode \email{d.gimode@cgiar.org} (\href{https://orcid.org/0000-0001-7818-221X}{ORCID})
 
 }
 \keyword{internal}

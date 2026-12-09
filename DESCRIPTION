@@ -2,7 +2,8 @@ Package: DNAfingerprintR
 Title: Consensus Variety Identification of Field Samples from SNP Data
 Version: 2.1.0
 Authors@R: person("Davis", "Gimode", email = "d.gimode@cgiar.org",
-                  role = c("aut", "cre"))
+                  role = c("aut", "cre"),
+                  comment = c(ORCID = "0000-0001-7818-221X"))
 Description: A consensus pipeline that identifies crop varieties in field
     samples, including samples pooled from several plants, by comparing their
     SNP fingerprints with a reference panel of known varieties. Several distance methods
@@ -12,8 +13,8 @@ Description: A consensus pipeline that identifies crop varieties in field
     DArT read counts or 0/1/2 genotype calls, and includes reference panel
     curation, threshold calibration and a handover table for analysts.
 License: GPL-3
-URL: https://github.com/<github-user>/DNAfingerprintR
-BugReports: https://github.com/<github-user>/DNAfingerprintR/issues
+URL: https://gimode.github.io/DNAfingerprintR, https://github.com/gimode/DNAfingerprintR
+BugReports: https://github.com/gimode/DNAfingerprintR/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.1

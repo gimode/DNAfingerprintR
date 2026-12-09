@@ -5,11 +5,12 @@ title: "DNAfingerprintR: a consensus pipeline for identifying crop varieties in 
 version: 2.1.0
 date-released: "2026-12-09"
 license: GPL-3.0-only
-repository-code: "https://github.com/<github-user>/DNAfingerprintR"
-url: "https://<github-user>.github.io/DNAfingerprintR"
+repository-code: "https://github.com/gimode/DNAfingerprintR"
+url: "https://gimode.github.io/DNAfingerprintR"
 authors:
   - family-names: Gimode
     given-names: Davis
+    orcid: "https://orcid.org/0000-0001-7818-221X"
     affiliation: CGIAR
 keywords:
   - variety identification

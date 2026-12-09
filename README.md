@@ -1,9 +1,13 @@
 # DNAfingerprintR
 
+[![R-CMD-check](https://github.com/gimode/DNAfingerprintR/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/gimode/DNAfingerprintR/actions/workflows/R-CMD-check.yaml)
+
 **A consensus pipeline for identifying crop varieties in pooled field samples
 from SNP data**
 
-Author: Davis Gimode
+Author: Davis Gimode ([ORCID](https://orcid.org/0000-0001-7818-221X))
+
+Website: <https://gimode.github.io/DNAfingerprintR>
 
 DNAfingerprintR identifies the varieties grown by farmers from the SNP
 fingerprints of field samples, including samples pooled from several plants.
@@ -50,7 +54,7 @@ SNPRelate and impute come from Bioconductor, so install them first:
 ```r
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("<github-user>/DNAfingerprintR")   # address set at release
+remotes::install_github("gimode/DNAfingerprintR")
 ```
 
 ## Try it on the example data

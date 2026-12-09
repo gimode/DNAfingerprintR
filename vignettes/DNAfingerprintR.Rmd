@@ -57,7 +57,7 @@ those first:
 ```{r}
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("<github-user>/DNAfingerprintR")   # address set at release
+remotes::install_github("gimode/DNAfingerprintR")
 ```
 
 If you have the package as a folder or a `.tar.gz` file instead:
