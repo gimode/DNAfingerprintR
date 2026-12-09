@@ -28,7 +28,11 @@ new_project <- function(path, example = FALSE) {
   path <- normalizePath(path, winslash = "/")
   name <- basename(path)
 
-  template <- function(file) system.file("templates", file, package = "DNAfingerprintR")
+  template <- function(file) {
+    f <- system.file("templates", file, package = "DNAfingerprintR")
+    if (!nzchar(f)) stop("Template '", file, "' is missing from the installed package.", call. = FALSE)
+    f
+  }
 
   write_once <- function(dest, lines) {
     if (file.exists(dest)) {

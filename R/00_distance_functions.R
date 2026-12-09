@@ -344,9 +344,11 @@ calc_ibs_distance <- function(geno,
 
   # Keep loci that are monomorphic among these samples, so the locus set does
   # not depend on which samples are in the call (references only in step 1,
-  # all samples in step 3)
+  # all samples in step 3). No MAF or missing-rate filter here: QC has already
+  # been applied, and SNPRelate 1.44 and later would otherwise drop every locus
+  # with more than 1% missing calls.
   ibs_res <- snpgdsIBS(gds, autosome.only = FALSE, remove.monosnp = FALSE,
-                       verbose = FALSE)
+                       maf = NaN, missing.rate = NaN, verbose = FALSE)
 
   # snpgdsIBS() returns samples in its own order, so labels must come from the
   # returned object

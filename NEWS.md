@@ -29,6 +29,11 @@ the outputs that change are noted below.
   different locus sets (2,354 vs 2,371 loci on the maize seed-sample set).
   Reference IBS distances and IBS thresholds move by up to about 0.004; farmer
   IBS scores and all calls on the benchmarks are unchanged.
+- IBS also turns off SNPRelate's own MAF and missing-rate filters. From
+  SNPRelate 1.44 the IBS function drops every locus with more than 1% missing
+  calls by default, which changed IBS distances (by up to 0.1 on the example
+  data) depending on the installed version. Results now match the
+  pairwise-complete definition in every version.
 - Scripts rewritten with short comments; the reasoning moved to
   the methods article, and the run guide to the user guide (both vignettes,
   also on the package website).

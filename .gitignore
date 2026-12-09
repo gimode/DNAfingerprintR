@@ -26,3 +26,6 @@ Thumbs.db
 
 # pkgdown site (built by GitHub Actions)
 docs/
+
+# Downloaded CI results
+*.zip

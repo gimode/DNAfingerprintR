@@ -1,6 +1,6 @@
 ^dev$
 ^data-raw$
-^.*\.Rproj$
+^[^/]*\.Rproj$
 ^\.Rproj\.user$
 ^config\.yml$
 ^output$
