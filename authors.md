@@ -8,7 +8,7 @@
 ## Citation
 
 Source:
-[`inst/CITATION`](https://github.com/gimode/DNAfingerprintR/blob/v2.1.0/inst/CITATION)
+[`inst/CITATION`](https://github.com/gimode/DNAfingerprintR/blob/main/inst/CITATION)
 
 Gimode D (2026). *DNAfingerprintR: a consensus pipeline for identifying
 crop varieties in pooled field samples from SNP data*. R package version
