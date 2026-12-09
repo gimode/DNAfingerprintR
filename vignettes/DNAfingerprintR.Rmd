@@ -1,4 +1,15 @@
-# How to run the pipeline, step by step
+---
+title: "How to run the pipeline, step by step"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{How to run the pipeline, step by step}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(eval = FALSE, collapse = TRUE)
+```
 
 This guide takes you from raw files to the final report and the handover
 table. Follow the sections in order the first time. Later runs can skip
@@ -28,7 +39,7 @@ Contents
 ## 1. What you need
 
 - R 4.3 or later. RStudio is convenient but not required.
-- The consensuspipeline R package (section 2).
+- The DNAfingerprintR R package (section 2).
 - For each study population:
   - a genotype file (DArT counts, or 0/1/2 calls)
   - a metadata file describing every sample in the genotype file
@@ -43,22 +54,22 @@ Contents
 Once per computer. SNPRelate and impute come from Bioconductor, so install
 those first:
 
-```r
+```{r}
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("<github-user>/consensuspipeline")   # address set at release
+remotes::install_github("<github-user>/DNAfingerprintR")   # address set at release
 ```
 
 If you have the package as a folder or a `.tar.gz` file instead:
 
-```r
-remotes::install_local("path/to/consensuspipeline")
+```{r}
+remotes::install_local("path/to/DNAfingerprintR")
 ```
 
 Check that it loads:
 
-```r
-library(consensuspipeline)
+```{r}
+library(DNAfingerprintR)
 ```
 
 To update later, run the `install_github()` line again.
@@ -71,8 +82,8 @@ The package includes a simulated panel of 245 samples on 2,000 markers, with
 an answer key. Running it once shows every step and output before you use
 your own data.
 
-```r
-library(consensuspipeline)
+```{r}
+library(DNAfingerprintR)
 new_project("demo", example = TRUE)
 ```
 
@@ -94,8 +105,8 @@ Use one project folder per study or population. Everything for that study
 (settings, data and results) stays in it, and the package itself is never
 written to.
 
-```r
-library(consensuspipeline)
+```{r}
+library(DNAfingerprintR)
 new_project("D:/projects/maize_ss")
 ```
 
@@ -119,8 +130,8 @@ the folder inside the current working directory.
 Open the project's `.Rproj` file in RStudio. That sets the working directory
 to the project folder, so no paths are needed. Then:
 
-```r
-library(consensuspipeline)
+```{r}
+library(DNAfingerprintR)
 run_pipeline()
 ```
 
@@ -312,8 +323,8 @@ sections below them are explained in the template.
 1. Check `run_mode: "curation_only"` in config.yml.
 2. Run the pipeline:
 
-   ```r
-   library(consensuspipeline)
+   ```{r}
+   library(DNAfingerprintR)
    run_pipeline()
    ```
 
@@ -511,13 +522,13 @@ The handover turns the 92-column report into a short table for analysts, with
 a codebook. It reads the pipeline outputs and writes only to
 `05_Handover_Output/`.
 
-```r
+```{r}
 run_handover()
 ```
 
 Other options:
 
-```r
+```{r}
 run_handover(scenarios_only = TRUE)     # only the drop-one table
 run_handover(drop_pipelines = "IBS")    # re-derive without one method
 ```
@@ -550,13 +561,13 @@ IDs as text.
 - A point-and-click version of sections 6 to 12. Needs two more packages,
   once per computer:
 
-  ```r
+  ```{r}
   install.packages(c("shiny", "DT"))
   ```
 
 - Open it from the project folder (or give the folder):
 
-  ```r
+  ```{r}
   run_app()                            # the current project
   run_app("D:/projects/maize_ss")      # another project
   ```
@@ -590,7 +601,7 @@ IDs as text.
   `material_class`.
 - Run after step 1:
 
-  ```r
+  ```{r}
   explore_reference_dendrogram()
   ```
 
@@ -604,7 +615,7 @@ IDs as text.
 - Rebuilds the threshold table for a finished or archived run, without
   running the pipeline.
 
-  ```r
+  ```{r}
   posthoc_thresholds()                                  # the project's own run
   posthoc_thresholds(output_dir = "output_archived")    # another run
   posthoc_thresholds(target_fpr = 0.02)                 # another false-positive rate
@@ -634,7 +645,7 @@ Leaving `force_recalculate: true` makes every run start from step 1.
 
 To check a rerun against an earlier one, cell by cell:
 
-```r
+```{r}
 compare_runs("D:/projects/old_run/output", "output")
 ```
 
@@ -651,7 +662,7 @@ compare_runs("D:/projects/old_run/output", "output")
 | Message or symptom | Cause and fix |
 |---|---|
 | `No config.yml in the working directory` | open the project's `.Rproj` file, or use `setwd()` |
-| `could not find function "run_pipeline"` | run `library(consensuspipeline)` first |
+| `could not find function "run_pipeline"` | run `library(DNAfingerprintR)` first |
 | `there is no package called ...` during installation | install it, then repeat section 2 |
 | `Metadata file missing.` / `Input file missing.` | check the paths in config.yml |
 | `duplicated 'short_name' values in metadata` | sample IDs must be unique |

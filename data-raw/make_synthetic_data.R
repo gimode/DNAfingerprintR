@@ -299,7 +299,8 @@ write_numeric(geno_dart, "synthetic_numeric_dart.csv", dart_dir)
 
 sources <- c("Seed company", "Agro-dealer", "Local market", "Own saved seed")
 
-# The columns here are the standard metadata layout (see docs/HOWTO.md), so
+# The columns here are the standard metadata layout (see the user guide,
+# vignettes/DNAfingerprintR.Rmd), so
 # this file doubles as a template.
 is_ref <- truth$sample_role == "reference"
 

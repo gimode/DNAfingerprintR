@@ -1,8 +1,13 @@
 ^dev$
 ^data-raw$
-^docs$
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^config\.yml$
 ^output$
 ^data$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^\.github$
+^CITATION\.cff$
+^LICENSE\.md$

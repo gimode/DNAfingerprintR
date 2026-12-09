@@ -69,7 +69,7 @@ setwd(work)
 
 if (file.exists(file.path(repo_root, "DESCRIPTION"))) {
   # Package version: run through the installed package, as a user would
-  suppressMessages(library(consensuspipeline))
+  suppressMessages(library(DNAfingerprintR))
   run_pipeline()
   run_handover(cfg)
   explore_reference_dendrogram(explorer_cfg)

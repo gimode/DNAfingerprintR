@@ -2,7 +2,7 @@
 # Pipeline configuration
 # new_project() puts a copy of this file in each project folder as config.yml.
 # Paths are relative to the project folder. Settings in sections 5-13 can
-# usually stay at their defaults. See the user guide (docs/HOWTO.md).
+# usually stay at their defaults. See the user guide: vignette("DNAfingerprintR").
 # ==============================================================================
 
 # --- 0. Run control -----------------------------------------------------------
@@ -51,7 +51,7 @@ thresholds:
 #   maize_DAP_HH: "DAP"
 
 # Metadata column names, if yours differ from the standard ones
-# (see docs/HOWTO.md for what each column holds)
+# (see vignette("DNAfingerprintR") for what each column holds)
 metadata_columns:
   sample_id:         "short_name"
   reference:         "reference"

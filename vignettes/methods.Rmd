@@ -1,4 +1,11 @@
-# Methods
+---
+title: "Methods"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Methods}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
 
 This document explains the methods behind the pipeline and the reasons for the
 main design choices. The scripts keep only short comments and refer here for

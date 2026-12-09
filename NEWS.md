@@ -5,7 +5,7 @@
 First release as an R package. Assignments are unchanged on every benchmark;
 the outputs that change are noted below.
 
-- Installed as the `consensuspipeline` package. `run_pipeline()`,
+- Installed as the `DNAfingerprintR` package, released under GPL-3. `run_pipeline()`,
   `run_handover()`, `explore_reference_dendrogram()`, `posthoc_thresholds()`
   and `compare_runs()` replace the scripts, so no paths to the pipeline are
   needed. `run_pipeline()` returns `"paused"` at the threshold pause instead
@@ -30,7 +30,8 @@ the outputs that change are noted below.
   Reference IBS distances and IBS thresholds move by up to about 0.004; farmer
   IBS scores and all calls on the benchmarks are unchanged.
 - Scripts rewritten with short comments; the reasoning moved to
-  `docs/methods.md`, and the run guide to `docs/HOWTO.md`.
+  the methods article, and the run guide to the user guide (both vignettes,
+  also on the package website).
 - Each study runs from its own project folder holding config.yml, data and
   outputs.
 - Pipeline names in dendrogram labels are shown as written in the config, with

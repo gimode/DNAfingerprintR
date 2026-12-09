@@ -51,7 +51,7 @@ app_ui <- function() {
   s <- function(...) shiny::tags$span(...)
 
   shiny::navbarPage(
-    title = "Consensus variety identification",
+    title = "DNAfingerprintR",
     id = "tabs",
 
     footer = shiny::div(

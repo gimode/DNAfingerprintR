@@ -1,0 +1,33 @@
+url: https://<github-user>.github.io/DNAfingerprintR
+
+template:
+  bootstrap: 5
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search, github]
+
+articles:
+- title: Guides
+  navbar: ~
+  contents:
+  - methods
+
+reference:
+- title: Set up and run
+  desc: Create a project and run the pipeline from config.yml.
+  contents:
+  - new_project
+  - run_pipeline
+  - run_app
+  - example_data
+- title: After a run
+  desc: Handover table, threshold review and comparisons between runs.
+  contents:
+  - run_handover_preprocessing
+  - posthoc_thresholds
+  - compare_runs
+- title: Reference curation
+  contents:
+  - explore_reference_dendrogram

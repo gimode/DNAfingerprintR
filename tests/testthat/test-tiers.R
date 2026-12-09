@@ -1,6 +1,6 @@
 # Consensus tiers for each agreement and pass combination
 
-tier <- function(pass, label) consensuspipeline:::calculate_tier(pass, label)
+tier <- function(pass, label) DNAfingerprintR:::calculate_tier(pass, label)
 
 test_that("all agree", {
   expect_equal(tier(c(TRUE, TRUE, TRUE),  c("A", "A", "A"))$Category, "Clear Match")

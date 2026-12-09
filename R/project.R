@@ -28,7 +28,7 @@ new_project <- function(path, example = FALSE) {
   path <- normalizePath(path, winslash = "/")
   name <- basename(path)
 
-  template <- function(file) system.file("templates", file, package = "consensuspipeline")
+  template <- function(file) system.file("templates", file, package = "DNAfingerprintR")
 
   write_once <- function(dest, lines) {
     if (file.exists(dest)) {
@@ -78,7 +78,7 @@ new_project <- function(path, example = FALSE) {
 #' list.files(example_data())
 #' head(read.csv(example_data("synthetic_metadata.csv")))
 example_data <- function(file = NULL) {
-  dir <- system.file("extdata", "example", package = "consensuspipeline")
+  dir <- system.file("extdata", "example", package = "DNAfingerprintR")
   if (is.null(file)) dir else file.path(dir, file)
 }
 

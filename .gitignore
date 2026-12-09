@@ -23,3 +23,6 @@ dev/local/
 ~$*
 .DS_Store
 Thumbs.db
+
+# pkgdown site (built by GitHub Actions)
+docs/

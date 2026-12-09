@@ -1,9 +1,13 @@
-# Consensus variety identification pipeline
+# DNAfingerprintR
+
+**A consensus pipeline for identifying crop varieties in pooled field samples
+from SNP data**
 
 Author: Davis Gimode
 
-An R pipeline for identifying crop varieties from SNP data. Farmer or market
-samples are compared with a reference panel of known varieties, and several
+DNAfingerprintR identifies the varieties grown by farmers from the SNP
+fingerprints of field samples, including samples pooled from several plants.
+Each sample is compared with a reference panel of known varieties, and several
 distance methods vote on the best match. It was built for DNA fingerprinting
 studies of varietal adoption and seed purity, and has been used on maize and
 bean panels.
@@ -46,7 +50,7 @@ SNPRelate and impute come from Bioconductor, so install them first:
 ```r
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("<github-user>/consensuspipeline")   # address set at release
+remotes::install_github("<github-user>/DNAfingerprintR")   # address set at release
 ```
 
 ## Try it on the example data
@@ -56,7 +60,7 @@ answer key, covering clean matches, synonyms, varieties missing from the
 reference set, mixtures and failed samples.
 
 ```r
-library(consensuspipeline)
+library(DNAfingerprintR)
 new_project("demo", example = TRUE)   # creates demo/ with the data and a config
 ```
 
@@ -67,7 +71,7 @@ files are also available directly through `example_data()`, and
 ## Quick start with your own data
 
 ```r
-library(consensuspipeline)
+library(DNAfingerprintR)
 new_project("D:/projects/maize_ss")   # creates the project folder
 ```
 
@@ -87,8 +91,14 @@ and DT packages).
 Each study keeps its settings, data and results in its own folder; the package
 itself is never written to.
 
-[docs/HOWTO.md](docs/HOWTO.md) walks through a full run, and
-[docs/methods.md](docs/methods.md) describes the methods.
+The user guide walks through a full run, and the methods article describes
+how each step works. Both are on the package website and installed with the
+package:
+
+```r
+vignette("DNAfingerprintR")   # user guide
+vignette("methods")           # methods
+```
 
 ## Functions
 
@@ -110,7 +120,7 @@ R/                  package code (00-05 are the pipeline steps)
 inst/extdata/       example data
 inst/templates/     config, run script and RStudio project templates
 tests/              automated tests, including a full run on the example data
-docs/               user guide and methods
+vignettes/          user guide and methods (the website's articles)
 data-raw/           script that generates the example data
 dev/                benchmark tools for checking changes to the code
 ```
@@ -121,6 +131,15 @@ dev/                benchmark tools for checking changes to the code
 and a full run on the example data checked against stored calls. `dev/` holds
 benchmark tools that compare every output of a run with a reference run; see
 [dev/README.md](dev/README.md).
+
+## Citation
+
+If you use DNAfingerprintR, please cite it. `citation("DNAfingerprintR")` gives
+the reference, and the DOI of each release is on its Zenodo record.
+
+## License
+
+GPL-3. See [LICENSE.md](LICENSE.md).
 
 ## Requirements
 

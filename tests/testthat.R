@@ -1,4 +1,4 @@
 library(testthat)
-library(consensuspipeline)
+library(DNAfingerprintR)
 
-test_check("consensuspipeline")
+test_check("DNAfingerprintR")

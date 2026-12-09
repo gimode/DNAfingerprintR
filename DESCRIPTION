@@ -1,16 +1,19 @@
-Package: consensuspipeline
-Title: Consensus Variety Identification from SNP Data
+Package: DNAfingerprintR
+Title: Consensus Variety Identification of Field Samples from SNP Data
 Version: 2.1.0
 Authors@R: person("Davis", "Gimode", email = "d.gimode@cgiar.org",
                   role = c("aut", "cre"))
-Description: Identifies crop varieties in farmer or market samples by comparing
-    them with a reference panel of known varieties. Several distance methods
+Description: A consensus pipeline that identifies crop varieties in field
+    samples, including samples pooled from several plants, by comparing their
+    SNP fingerprints with a reference panel of known varieties. Several distance methods
     (Nei, identity by state, allele fraction and distances from other tools)
     each vote on the best match, and the votes are combined into a consensus
     call with match quality, mixture evidence and a confidence level. Accepts
     DArT read counts or 0/1/2 genotype calls, and includes reference panel
     curation, threshold calibration and a handover table for analysts.
-License: file LICENSE
+License: GPL-3
+URL: https://github.com/<github-user>/DNAfingerprintR
+BugReports: https://github.com/<github-user>/DNAfingerprintR/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.1
@@ -34,8 +37,11 @@ Imports:
     yaml
 Suggests:
     DT,
+    knitr,
+    rmarkdown,
     shiny,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
+VignetteBuilder: knitr
 Remotes: cran/snpReady
 biocViews:

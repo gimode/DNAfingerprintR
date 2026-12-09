@@ -5,12 +5,12 @@
 #              packages.
 # ==============================================================================
 
-#' consensuspipeline: consensus variety identification from SNP data
+#' DNAfingerprintR: consensus variety identification of field samples from SNP data
 #'
 #' Compares farmer or market samples with a reference panel of known
 #' varieties using several distance methods, and combines them into a
 #' consensus call. Start with [new_project()], then [run_pipeline()]; see the
-#' user guide (docs/HOWTO.md) for a full walk-through.
+#' user guide (`vignette("DNAfingerprintR")`) for a full walk-through.
 #'
 #' @keywords internal
 #' @importFrom dplyr all_of arrange bind_cols bind_rows case_when coalesce count

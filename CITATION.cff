@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "DNAfingerprintR: a consensus pipeline for identifying crop varieties in pooled field samples from SNP data"
+version: 2.1.0
+date-released: "2026-12-09"
+license: GPL-3.0-only
+repository-code: "https://github.com/<github-user>/DNAfingerprintR"
+url: "https://<github-user>.github.io/DNAfingerprintR"
+authors:
+  - family-names: Gimode
+    given-names: Davis
+    affiliation: CGIAR
+keywords:
+  - variety identification
+  - DNA fingerprinting
+  - SNP
+  - varietal adoption
+  - seed purity
+  - R
+abstract: >-
+  DNAfingerprintR identifies the crop varieties in field samples, including
+  samples pooled from several plants, by comparing their SNP fingerprints with
+  a reference panel of known varieties. Several distance methods (Nei,
+  identity by state, allele fraction and distances from other tools) each vote
+  on the best match, and the votes are combined into a consensus call with
+  match quality, mixture evidence and a confidence level. The package covers
+  reference panel curation, threshold calibration, classification and a
+  handover table for analysts, and includes a Shiny app.

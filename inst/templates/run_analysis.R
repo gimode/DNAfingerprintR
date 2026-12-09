@@ -5,7 +5,7 @@
 #              one block at a time. See the user guide for details.
 # ==============================================================================
 
-library(consensuspipeline)
+library(DNAfingerprintR)
 
 # 1. Curate the reference panel (config.yml: run_mode: "curation_only") --------
 run_pipeline()
