@@ -1,5 +1,6 @@
 # DNAfingerprintR
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25027099.svg)](https://doi.org/10.5281/zenodo.25027099)
 [![R-CMD-check](https://github.com/gimode/DNAfingerprintR/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/gimode/DNAfingerprintR/actions/workflows/R-CMD-check.yaml)
 
 **A consensus pipeline for identifying crop varieties in pooled field
@@ -147,9 +148,15 @@ reference run; see
 
 ## Citation
 
-If you use DNAfingerprintR, please cite it.
-`citation("DNAfingerprintR")` gives the reference, and the DOI of each
-release is on its Zenodo record.
+If you use DNAfingerprintR, please cite it:
+
+> Gimode D (2026). DNAfingerprintR: a consensus pipeline for identifying
+> crop varieties in pooled field samples from SNP data. Zenodo.
+> <https://doi.org/10.5281/zenodo.25027099>
+
+This DOI always points to the latest release; the Zenodo record also
+lists a DOI for each version. `citation("DNAfingerprintR")` gives the
+same reference in R.
 
 ## License
 
