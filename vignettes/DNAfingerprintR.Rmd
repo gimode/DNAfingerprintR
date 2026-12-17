@@ -57,7 +57,8 @@ those first:
 ```{r}
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("gimode/DNAfingerprintR")
+remotes::install_github("gimode/DNAfingerprintR",
+                        dependencies = TRUE, build_vignettes = TRUE)
 ```
 
 If you have the package as a folder or a `.tar.gz` file instead:
@@ -71,6 +72,19 @@ Check that it loads:
 ```{r}
 library(DNAfingerprintR)
 ```
+
+`dependencies = TRUE` also installs the packages the app uses (shiny and DT),
+and `build_vignettes = TRUE` installs this guide and the methods article, so
+they open offline with:
+
+```{r}
+vignette("DNAfingerprintR", package = "DNAfingerprintR")
+vignette("DNAfingerprintR-methods", package = "DNAfingerprintR")
+```
+
+Building the guides needs pandoc, which comes with RStudio. Outside RStudio,
+if the install stops with a pandoc error, leave out `build_vignettes = TRUE`
+and read the guides on the package website instead.
 
 To update later, run the `install_github()` line again.
 

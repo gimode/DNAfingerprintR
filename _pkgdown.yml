@@ -12,7 +12,7 @@ articles:
 - title: Guides
   navbar: ~
   contents:
-  - methods
+  - DNAfingerprintR-methods
 
 reference:
 - title: Set up and run

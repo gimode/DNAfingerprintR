@@ -2,7 +2,7 @@
 title: "Methods"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Methods}
+  %\VignetteIndexEntry{DNAfingerprintR methods}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

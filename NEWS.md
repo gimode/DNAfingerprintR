@@ -1,5 +1,14 @@
 # News
 
+## Development version
+
+- The install line now builds the user guide and methods article, so
+  `vignette()` finds them offline. `remotes::install_github()` skips them by
+  default, which left `vignette()` blank or showing another package's
+  document.
+- The methods article is now `DNAfingerprintR-methods`, since `methods` is
+  also a vignette name in other packages.
+
 ## 2.1.0
 
 First release as an R package. Assignments are unchanged on every benchmark;

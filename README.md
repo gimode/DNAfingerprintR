@@ -55,7 +55,8 @@ SNPRelate and impute come from Bioconductor, so install them first:
 ```r
 install.packages(c("BiocManager", "remotes"))
 BiocManager::install(c("SNPRelate", "impute"))
-remotes::install_github("gimode/DNAfingerprintR")
+remotes::install_github("gimode/DNAfingerprintR",
+                        dependencies = TRUE, build_vignettes = TRUE)
 ```
 
 ## Try it on the example data
@@ -97,12 +98,13 @@ Each study keeps its settings, data and results in its own folder; the package
 itself is never written to.
 
 The user guide walks through a full run, and the methods article describes
-how each step works. Both are on the package website and installed with the
-package:
+how each step works. Both are on the
+[package website](https://gimode.github.io/DNAfingerprintR), and are installed
+with the package when it is installed as shown above:
 
 ```r
-vignette("DNAfingerprintR")   # user guide
-vignette("methods")           # methods
+vignette("DNAfingerprintR", package = "DNAfingerprintR")          # user guide
+vignette("DNAfingerprintR-methods", package = "DNAfingerprintR")  # methods
 ```
 
 ## Functions

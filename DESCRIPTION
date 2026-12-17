@@ -1,6 +1,6 @@
 Package: DNAfingerprintR
 Title: Consensus Variety Identification of Field Samples from SNP Data
-Version: 2.1.0
+Version: 2.1.0.9000
 Authors@R: person("Davis", "Gimode", email = "d.gimode@cgiar.org",
                   role = c("aut", "cre"),
                   comment = c(ORCID = "0000-0001-7818-221X"))
