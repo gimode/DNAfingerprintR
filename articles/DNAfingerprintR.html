@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">DNAfingerprintR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">2.1.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">2.1.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,7 +33,7 @@
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles">
-<li><a class="dropdown-item" href="../articles/methods.html">Methods</a></li>
+<li><a class="dropdown-item" href="../articles/DNAfingerprintR-methods.html">Methods</a></li>
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
@@ -114,7 +114,8 @@ install those first:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"BiocManager"</span>, <span class="st">"remotes"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">BiocManager</span><span class="fu">::</span><span class="fu">install</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"SNPRelate"</span>, <span class="st">"impute"</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"gimode/DNAfingerprintR"</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"gimode/DNAfingerprintR"</span>,</span>
+<span>                        dependencies <span class="op">=</span> <span class="cn">TRUE</span>, build_vignettes <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <p>If you have the package as a folder or a <code>.tar.gz</code> file
 instead:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
@@ -122,6 +123,16 @@ instead:</p>
 <p>Check that it loads:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://gimode.github.io/DNAfingerprintR">DNAfingerprintR</a></span><span class="op">)</span></span></code></pre></div>
+<p><code>dependencies = TRUE</code> also installs the packages the app
+uses (shiny and DT), and <code>build_vignettes = TRUE</code> installs
+this guide and the methods article, so they open offline with:</p>
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/vignette.html" class="external-link">vignette</a></span><span class="op">(</span><span class="st">"DNAfingerprintR"</span>, package <span class="op">=</span> <span class="st">"DNAfingerprintR"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/vignette.html" class="external-link">vignette</a></span><span class="op">(</span><span class="st">"DNAfingerprintR-methods"</span>, package <span class="op">=</span> <span class="st">"DNAfingerprintR"</span><span class="op">)</span></span></code></pre></div>
+<p>Building the guides needs pandoc, which comes with RStudio. Outside
+RStudio, if the install stops with a pandoc error, leave out
+<code>build_vignettes = TRUE</code> and read the guides on the package
+website instead.</p>
 <p>To update later, run the <code>install_github()</code> line
 again.</p>
 <hr>
@@ -132,7 +143,7 @@ again.</p>
 <p>The package includes a simulated panel of 245 samples on 2,000
 markers, with an answer key. Running it once shows every step and output
 before you use your own data.</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://gimode.github.io/DNAfingerprintR">DNAfingerprintR</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/new_project.html">new_project</a></span><span class="op">(</span><span class="st">"demo"</span>, example <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <p>This creates a <code>demo</code> folder with the example data in
@@ -152,7 +163,7 @@ shows what each sample really is.</p>
 <p>Use one project folder per study or population. Everything for that
 study (settings, data and results) stays in it, and the package itself
 is never written to.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://gimode.github.io/DNAfingerprintR">DNAfingerprintR</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/new_project.html">new_project</a></span><span class="op">(</span><span class="st">"D:/projects/maize_ss"</span><span class="op">)</span></span></code></pre></div>
 <p>This creates:</p>
@@ -172,7 +183,7 @@ current working directory.</p>
 <p>Open the project’s <code>.Rproj</code> file in RStudio. That sets the
 working directory to the project folder, so no paths are needed.
 Then:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://gimode.github.io/DNAfingerprintR">DNAfingerprintR</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/run_pipeline.html">run_pipeline</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>In the rest of this guide, “run the pipeline” means
@@ -398,12 +409,12 @@ config.yml.</li>
 </ul>
 <p>If your columns have other names, you do not need to rename them. Map
 them in config.yml (section 6):</p>
-<div class="sourceCode" id="cb8"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="fu">metadata_columns</span><span class="kw">:</span></span>
-<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a><span class="at">  </span><span class="fu">sample_id</span><span class="kw">:</span><span class="at">         </span><span class="st">"Sample_ID"</span></span>
-<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a><span class="at">  </span><span class="fu">reference</span><span class="kw">:</span><span class="at">         </span><span class="st">"variety_code"</span></span>
-<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a><span class="at">  </span><span class="fu">material_class</span><span class="kw">:</span><span class="at">    </span><span class="st">"cross_type"</span></span>
-<span id="cb8-5"><a href="#cb8-5" tabindex="-1"></a><span class="at">  </span><span class="fu">source</span><span class="kw">:</span><span class="at">            </span><span class="st">"seller"</span></span>
-<span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="at">  </span><span class="fu">purported_variety</span><span class="kw">:</span><span class="at"> </span><span class="st">"claimed_variety"</span></span></code></pre></div>
+<div class="sourceCode" id="cb9"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="fu">metadata_columns</span><span class="kw">:</span></span>
+<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a><span class="at">  </span><span class="fu">sample_id</span><span class="kw">:</span><span class="at">         </span><span class="st">"Sample_ID"</span></span>
+<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a><span class="at">  </span><span class="fu">reference</span><span class="kw">:</span><span class="at">         </span><span class="st">"variety_code"</span></span>
+<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a><span class="at">  </span><span class="fu">material_class</span><span class="kw">:</span><span class="at">    </span><span class="st">"cross_type"</span></span>
+<span id="cb9-5"><a href="#cb9-5" tabindex="-1"></a><span class="at">  </span><span class="fu">source</span><span class="kw">:</span><span class="at">            </span><span class="st">"seller"</span></span>
+<span id="cb9-6"><a href="#cb9-6" tabindex="-1"></a><span class="at">  </span><span class="fu">purported_variety</span><span class="kw">:</span><span class="at"> </span><span class="st">"claimed_variety"</span></span></code></pre></div>
 <p>Replicate grouping. By default replicates are grouped by the
 <code>reference</code> column. If you keep a cleaned variety name in
 another column (for example <code>reference</code> holds
@@ -467,23 +478,23 @@ zeros removed by Excel)</label></li>
 <li>Edit the sections below. Everything else can stay at its default for
 a first run.</li>
 </ol>
-<div class="sourceCode" id="cb9"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="fu">run_mode</span><span class="kw">:</span><span class="at"> </span><span class="st">"curation_only"</span></span>
-<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a><span class="fu">force_recalculate</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span>
-<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a></span>
-<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a><span class="fu">metadata_file</span><span class="kw">:</span><span class="at">    </span><span class="st">"data/metadata.csv"</span></span>
-<span id="cb9-5"><a href="#cb9-5" tabindex="-1"></a><span class="fu">input_file</span><span class="kw">:</span><span class="at">       </span><span class="st">"data/counts.csv"</span></span>
-<span id="cb9-6"><a href="#cb9-6" tabindex="-1"></a><span class="fu">output_dir</span><span class="kw">:</span><span class="at">       </span><span class="st">"output"</span></span>
-<span id="cb9-7"><a href="#cb9-7" tabindex="-1"></a><span class="fu">external_pattern</span><span class="kw">:</span><span class="at"> </span><span class="st">"data/external_*.csv"</span></span>
-<span id="cb9-8"><a href="#cb9-8" tabindex="-1"></a></span>
-<span id="cb9-9"><a href="#cb9-9" tabindex="-1"></a><span class="fu">data_format</span><span class="kw">:</span><span class="at"> </span><span class="st">"counts"</span></span>
-<span id="cb9-10"><a href="#cb9-10" tabindex="-1"></a><span class="fu">pipelines</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">"Nei"</span><span class="kw">,</span><span class="at"> </span><span class="st">"Allele_Fraction"</span><span class="kw">,</span><span class="at"> </span><span class="st">"IBS"</span><span class="kw">,</span><span class="at"> </span><span class="st">"maize_DAP"</span><span class="kw">]</span></span>
-<span id="cb9-11"><a href="#cb9-11" tabindex="-1"></a></span>
-<span id="cb9-12"><a href="#cb9-12" tabindex="-1"></a><span class="fu">thresholds</span><span class="kw">:</span><span class="co">            # leave empty for now</span></span>
-<span id="cb9-13"><a href="#cb9-13" tabindex="-1"></a></span>
-<span id="cb9-14"><a href="#cb9-14" tabindex="-1"></a><span class="fu">ref_names_with_reps</span><span class="kw">:</span><span class="at"> </span><span class="st">"reference"</span></span>
-<span id="cb9-15"><a href="#cb9-15" tabindex="-1"></a></span>
-<span id="cb9-16"><a href="#cb9-16" tabindex="-1"></a><span class="fu">curation</span><span class="kw">:</span></span>
-<span id="cb9-17"><a href="#cb9-17" tabindex="-1"></a><span class="at">  </span><span class="fu">decision_file</span><span class="kw">:</span><span class="at"> </span><span class="st">"data/Synonym_Decisions.csv"</span></span></code></pre></div>
+<div class="sourceCode" id="cb10"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a><span class="fu">run_mode</span><span class="kw">:</span><span class="at"> </span><span class="st">"curation_only"</span></span>
+<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a><span class="fu">force_recalculate</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span>
+<span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a></span>
+<span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a><span class="fu">metadata_file</span><span class="kw">:</span><span class="at">    </span><span class="st">"data/metadata.csv"</span></span>
+<span id="cb10-5"><a href="#cb10-5" tabindex="-1"></a><span class="fu">input_file</span><span class="kw">:</span><span class="at">       </span><span class="st">"data/counts.csv"</span></span>
+<span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a><span class="fu">output_dir</span><span class="kw">:</span><span class="at">       </span><span class="st">"output"</span></span>
+<span id="cb10-7"><a href="#cb10-7" tabindex="-1"></a><span class="fu">external_pattern</span><span class="kw">:</span><span class="at"> </span><span class="st">"data/external_*.csv"</span></span>
+<span id="cb10-8"><a href="#cb10-8" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" tabindex="-1"></a><span class="fu">data_format</span><span class="kw">:</span><span class="at"> </span><span class="st">"counts"</span></span>
+<span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a><span class="fu">pipelines</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">"Nei"</span><span class="kw">,</span><span class="at"> </span><span class="st">"Allele_Fraction"</span><span class="kw">,</span><span class="at"> </span><span class="st">"IBS"</span><span class="kw">,</span><span class="at"> </span><span class="st">"maize_DAP"</span><span class="kw">]</span></span>
+<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a></span>
+<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="fu">thresholds</span><span class="kw">:</span><span class="co">            # leave empty for now</span></span>
+<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a></span>
+<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="fu">ref_names_with_reps</span><span class="kw">:</span><span class="at"> </span><span class="st">"reference"</span></span>
+<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a></span>
+<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a><span class="fu">curation</span><span class="kw">:</span></span>
+<span id="cb10-17"><a href="#cb10-17" tabindex="-1"></a><span class="at">  </span><span class="fu">decision_file</span><span class="kw">:</span><span class="at"> </span><span class="st">"data/Synonym_Decisions.csv"</span></span></code></pre></div>
 <p>What each setting does:</p>
 <table class="table">
 <colgroup>
@@ -571,7 +582,7 @@ below them are explained in the template.</p>
 config.yml.</p></li>
 <li>
 <p>Run the pipeline:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://gimode.github.io/DNAfingerprintR">DNAfingerprintR</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/run_pipeline.html">run_pipeline</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 </li>
@@ -816,10 +827,10 @@ methods vote on equal terms. 2-3% is a reasonable range.</p></li>
 <li>
 <p>Copy the value for that rate into config.yml, one line per
 pipeline:</p>
-<div class="sourceCode" id="cb13"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a><span class="fu">thresholds</span><span class="kw">:</span></span>
-<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a><span class="at">  </span><span class="fu">Allele_Fraction</span><span class="kw">:</span><span class="at"> </span><span class="fl">0.1046</span></span>
-<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a><span class="at">  </span><span class="fu">Nei</span><span class="kw">:</span><span class="at">             </span><span class="fl">0.046</span></span>
-<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a><span class="at">  </span><span class="fu">maize_DAP</span><span class="kw">:</span><span class="at">       </span><span class="fl">0.0842</span></span></code></pre></div>
+<div class="sourceCode" id="cb14"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a><span class="fu">thresholds</span><span class="kw">:</span></span>
+<span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a><span class="at">  </span><span class="fu">Allele_Fraction</span><span class="kw">:</span><span class="at"> </span><span class="fl">0.1046</span></span>
+<span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a><span class="at">  </span><span class="fu">Nei</span><span class="kw">:</span><span class="at">             </span><span class="fl">0.046</span></span>
+<span id="cb14-4"><a href="#cb14-4" tabindex="-1"></a><span class="at">  </span><span class="fu">maize_DAP</span><span class="kw">:</span><span class="at">       </span><span class="fl">0.0842</span></span></code></pre></div>
 </li>
 </ol>
 <p>Notes:</p>
@@ -1013,10 +1024,10 @@ loose)?</li>
 <p>The handover turns the 92-column report into a short table for
 analysts, with a codebook. It reads the pipeline outputs and writes only
 to <code>05_Handover_Output/</code>.</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/run_handover_preprocessing.html">run_handover</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>Other options:</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/run_handover_preprocessing.html">run_handover</a></span><span class="op">(</span>scenarios_only <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>     <span class="co"># only the drop-one table</span></span>
 <span><span class="fu"><a href="../reference/run_handover_preprocessing.html">run_handover</a></span><span class="op">(</span>drop_pipelines <span class="op">=</span> <span class="st">"IBS"</span><span class="op">)</span>    <span class="co"># re-derive without one method</span></span></code></pre></div>
 <p>Outputs:</p>
@@ -1078,12 +1089,12 @@ text.</p>
 <li>
 <p>A point-and-click version of sections 6 to 12. Needs two more
 packages, once per computer:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"shiny"</span>, <span class="st">"DT"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </li>
 <li>
 <p>Open it from the project folder (or give the folder):</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/run_app.html">run_app</a></span><span class="op">(</span><span class="op">)</span>                            <span class="co"># the current project</span></span>
 <span><span class="fu"><a href="../reference/run_app.html">run_app</a></span><span class="op">(</span><span class="st">"D:/projects/maize_ss"</span><span class="op">)</span>      <span class="co"># another project</span></span></code></pre></div>
 </li>
@@ -1128,7 +1139,7 @@ the bottom of the page.</p></li>
 <code>material_class</code>.</p></li>
 <li>
 <p>Run after step 1:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/explore_reference_dendrogram.html">explore_reference_dendrogram</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 </li>
 <li><p>In an interactive session you can adjust heights
@@ -1143,7 +1154,7 @@ Review it, then copy it to your decision file path to use it.</p></li>
 <li>
 <p>Rebuilds the threshold table for a finished or archived run,
 without running the pipeline.</p>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/posthoc_thresholds.html">posthoc_thresholds</a></span><span class="op">(</span><span class="op">)</span>                                  <span class="co"># the project's own run</span></span>
 <span><span class="fu"><a href="../reference/posthoc_thresholds.html">posthoc_thresholds</a></span><span class="op">(</span>output_dir <span class="op">=</span> <span class="st">"output_archived"</span><span class="op">)</span>    <span class="co"># another run</span></span>
 <span><span class="fu"><a href="../reference/posthoc_thresholds.html">posthoc_thresholds</a></span><span class="op">(</span>target_fpr <span class="op">=</span> <span class="fl">0.02</span><span class="op">)</span>                 <span class="co"># another false-positive rate</span></span></code></pre></div>
@@ -1202,7 +1213,7 @@ from step 1.</p>
 <h2 id="comparing-two-runs">15. Comparing two runs<a class="anchor" aria-label="anchor" href="#comparing-two-runs"></a>
 </h2>
 <p>To check a rerun against an earlier one, cell by cell:</p>
-<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/compare_runs.html">compare_runs</a></span><span class="op">(</span><span class="st">"D:/projects/old_run/output"</span>, <span class="st">"output"</span><span class="op">)</span></span></code></pre></div>
 <ul>
 <li>Every CSV found in both folders is compared. Numbers count as equal

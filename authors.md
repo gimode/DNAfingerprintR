@@ -13,13 +13,14 @@ Source:
 Gimode D (2026). *DNAfingerprintR: a consensus pipeline for identifying
 crop varieties in pooled field samples from SNP data*.
 [doi:10.5281/zenodo.25027099](https://doi.org/10.5281/zenodo.25027099).
-R package version 2.1.0, <https://github.com/gimode/DNAfingerprintR>.
+R package version 2.1.0.9000,
+<https://github.com/gimode/DNAfingerprintR>.
 
     @Manual{,
       title = {DNAfingerprintR: a consensus pipeline for identifying crop varieties in pooled field samples from SNP data},
       author = {Davis Gimode},
       year = {2026},
-      note = {R package version 2.1.0},
+      note = {R package version 2.1.0.9000},
       doi = {10.5281/zenodo.25027099},
       url = {https://github.com/gimode/DNAfingerprintR},
     }
